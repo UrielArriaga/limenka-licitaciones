@@ -49,12 +49,131 @@ export interface LicitacionProject {
   id: string;
   folio?: string;
   name: string;
+  prospectId?: string;
   prospectName?: string;
+  ejecutiveId?: string;
+  companyId?: string;
+  phaseId?: string;
   phaseName: string;
   phaseColor?: string;
   amount: number;
   expectedDate?: string;
   assignedTo?: string;
+  quoteurl?: string;
+}
+
+export interface OportunityProductItem {
+  id: string;
+  oportunityId: string;
+  productId?: string;
+  code: string;
+  name: string;
+  description?: string;
+  quantity: number;
+  unitPrice: number;
+  discount?: number;
+  iva?: number;
+  total: number;
+  deliveryTime?: string;
+  note?: string;
+  brandName?: string;
+  categoryName?: string;
+  unit?: string;
+}
+
+export interface OportunityProductsFetchParams {
+  oportunityId: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface OportunityProductsFetchResult {
+  results: OportunityProductItem[];
+  total: number;
+}
+
+export interface OportunityDocumentItem {
+  id: string;
+  oportunityId: string;
+  name: string;
+  url: string;
+  fileType?: string;
+  size?: number;
+  createdAt?: string;
+  uploadedBy?: string;
+}
+
+export interface OportunityDocumentsFetchParams {
+  oportunityId: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface OportunityDocumentsFetchResult {
+  results: OportunityDocumentItem[];
+  total: number;
+}
+
+export interface ProspectTrackingItem {
+  id: string;
+  prospectId: string;
+  oportunityId?: string;
+  reason: string;
+  observations?: string;
+  actionName: string;
+  createdAt: string;
+  createdByName?: string;
+}
+
+export interface ProspectTrackingsFetchParams {
+  prospectId: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface ProspectTrackingsFetchResult {
+  results: ProspectTrackingItem[];
+  total: number;
+}
+
+export interface CatalogOptionItem {
+  id: string;
+  name: string;
+}
+
+export interface CreateTrackingDto {
+  prospectId: string;
+  oportunityId?: string;
+  actionId?: string;
+  companyId?: string;
+  createdbyId?: string;
+  phaseId?: string;
+  reason: string;
+  observations: string;
+}
+
+export interface CreateOportunityDocumentDto {
+  oportunityId: string;
+  prospectId?: string;
+  name: string;
+  url: string;
+  filestypesId?: string;
+}
+
+export interface UploadOportunityFileParams {
+  file: File;
+  name: string;
+  oportunityId: string;
+  prospectId?: string;
+  filestypesId?: string;
+  ejecutiveId?: string;
+  company?: string;
+}
+
+export interface UploadOportunityFileResult {
+  url: string;
+  documentCreated: boolean;
+  document?: OportunityDocumentItem;
 }
 
 export interface LicitacionOrder {

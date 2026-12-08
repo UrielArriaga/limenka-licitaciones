@@ -1,4 +1,5 @@
 import { apiClient } from '@/lib/apiClient';
+import { useAuthStore } from '@/store/useAuthStore';
 import {
   Licitacion,
   CreateLicitacionDto,
@@ -9,6 +10,20 @@ import {
   LicitacionProduct,
   ProductsFetchParams,
   ProductsFetchResult,
+  OportunityProductItem,
+  OportunityProductsFetchParams,
+  OportunityProductsFetchResult,
+  OportunityDocumentItem,
+  OportunityDocumentsFetchParams,
+  OportunityDocumentsFetchResult,
+  ProspectTrackingItem,
+  ProspectTrackingsFetchParams,
+  ProspectTrackingsFetchResult,
+  CatalogOptionItem,
+  CreateTrackingDto,
+  CreateOportunityDocumentDto,
+  UploadOportunityFileParams,
+  UploadOportunityFileResult,
   TenderDossier,
   CreateTenderDossierDto,
   TenderDocument,
@@ -214,11 +229,36 @@ export const licitacionesService = {
         item.oportunity?.name ||
         item.oportunity?.concept ||
         'Proyecto de Licitación',
+      prospectId: String(
+        item.prospectId ||
+          item.prospectid ||
+          item.prospect?.id ||
+          item.prospect?._id ||
+          item.oportunity?.prospectId ||
+          item.oportunity?.prospect?.id ||
+          ''
+      ),
       prospectName:
         item.prospect?.name ||
         item.prospect?.companyname ||
         item.oportunity?.prospect?.name ||
         'Entidad Pública',
+      ejecutiveId: String(
+        item.ejecutiveId ||
+          item.prospect?.ejecutiveId ||
+          item.prospect?.ejecutive?.id ||
+          item.soldbyId ||
+          item.soldby?.id ||
+          ''
+      ),
+      companyId: String(
+        item.companyId ||
+          item.company?.id ||
+          item.prospect?.companyId ||
+          item.prospect?.company?.id ||
+          ''
+      ),
+      phaseId: String(item.phaseId || item.phase?.id || ''),
       phaseName: item.phase?.name || 'Revisión de Bases',
       amount: Number(item.amount || item.total || 0),
       expectedDate: item.estimatedclossing
@@ -233,10 +273,658 @@ export const licitacionesService = {
         item.ejecutive?.name ||
         item.soldby?.name ||
         'Responsable Licitaciones',
+      quoteurl:
+        item.quoteurl ||
+        item.quoteUrl ||
+        item.oportunity?.quoteurl ||
+        item.oportunity?.quoteUrl ||
+        '',
     }));
   },
 
-  // 2. Órdenes / Pedidos (/orders)
+  // 1.1 Productos vinculados a una oportunidad (/productsoportunities) con paginación
+  async getProductsByOportunityId(
+    params: OportunityProductsFetchParams
+  ): Promise<OportunityProductsFetchResult> {
+    const { oportunityId, page = 1, limit = 10 } = params;
+    if (!oportunityId) return { results: [], total: 0 };
+
+    const attempts: Array<{ where: Record<string, string>; include?: string }> = [
+      { where: { oportunityid: oportunityId }, include: 'product' },
+      { where: { oportunityId: oportunityId }, include: 'product' },
+      { where: { oportunityid: oportunityId } },
+      { where: { oportunityId: oportunityId } },
+    ];
+
+    let rawResults: any[] = [];
+    let totalCount = 0;
+
+    for (const attempt of attempts) {
+      try {
+        const queryParams: Record<string, any> = {
+          limit,
+          skip: page,
+          count: 1,
+          where: JSON.stringify(attempt.where),
+        };
+        if (attempt.include) {
+          queryParams.include = attempt.include;
+        }
+
+        const response = await apiClient.get('/productsoportunities', {
+          params: queryParams,
+          skipGlobalErrorAlert: true,
+        });
+
+        const list =
+          response.data?.results ||
+          response.data?.data ||
+          (Array.isArray(response.data) ? response.data : []);
+
+        if (Array.isArray(list)) {
+          rawResults = list;
+          totalCount = Number(
+            response.data?.count ?? response.data?.total ?? list.length
+          );
+          if (list.length > 0 || response.data?.count !== undefined) {
+            break;
+          }
+        }
+      } catch {
+        // Probar siguiente combinación de campo/include si el backend rechaza el parámetro
+      }
+    }
+
+    // Fallback de paginación local si el backend devolvió el listado sin recortar
+    const paginatedRaw =
+      rawResults.length > limit
+        ? rawResults.slice((page - 1) * limit, page * limit)
+        : rawResults;
+
+    const normalized: OportunityProductItem[] = paginatedRaw.map((item: any) => {
+      const prod = item.product || {};
+      const quantity = Number(item.quantity ?? 1) || 1;
+      const unitPrice = Number(
+        item.newprice ??
+          item.unitprice ??
+          item.price ??
+          item.amount ??
+          prod.callamount ??
+          prod.amount ??
+          prod.storeamount ??
+          0
+      );
+      const computedTotal = Number(
+        item.total ?? item.totalamount ?? quantity * unitPrice
+      );
+
+      return {
+        id: String(item.id || item._id || `${oportunityId}-${Math.random()}`),
+        oportunityId: String(
+          item.oportunityid || item.oportunityId || oportunityId
+        ),
+        productId: item.productid || item.productId || prod.id || prod._id,
+        code: String(prod.code || item.code || 'SKU-000'),
+        name: String(
+          prod.name || item.name || item.description || 'Producto cotizado'
+        ),
+        description: prod.description || item.description || '',
+        quantity,
+        unitPrice,
+        discount: Number(item.discount ?? item.discountp ?? 0) || 0,
+        iva: Number(item.iva ?? 0) || 0,
+        total: computedTotal,
+        deliveryTime: item.deliverytime || item.deliveryTime || '',
+        note: item.note || item.observations || '',
+        brandName: prod.brand?.name || item.brandName || '',
+        categoryName: prod.category?.name || item.categoryName || '',
+        unit: prod.unit || item.unit || 'Pza',
+      };
+    });
+
+    return {
+      results: normalized,
+      total: Math.max(totalCount, normalized.length),
+    };
+  },
+
+  // 1.2 Documentos vinculados a una oportunidad (/documents?where={"oportunityId":...})
+  async getDocumentsByOportunityId(
+    params: OportunityDocumentsFetchParams
+  ): Promise<OportunityDocumentsFetchResult> {
+    const { oportunityId, page = 1, limit = 10 } = params;
+    if (!oportunityId) return { results: [], total: 0 };
+
+    const attempts: Array<{ where: Record<string, string>; include?: string }> = [
+      { where: { oportunityId }, include: 'filetype' },
+      { where: { oportunityId }, include: 'filestype' },
+      { where: { oportunityId } },
+      { where: { oportunityid: oportunityId } },
+    ];
+
+    let rawResults: any[] = [];
+    let totalCount = 0;
+
+    for (const attempt of attempts) {
+      try {
+        const queryParams: Record<string, any> = {
+          limit,
+          skip: page,
+          count: 1,
+          where: JSON.stringify(attempt.where),
+        };
+        if (attempt.include) {
+          queryParams.include = attempt.include;
+        }
+
+        const response = await apiClient.get('/documents', {
+          params: queryParams,
+          skipGlobalErrorAlert: true,
+        });
+
+        const list =
+          response.data?.results ||
+          response.data?.data ||
+          (Array.isArray(response.data) ? response.data : []);
+
+        if (Array.isArray(list)) {
+          rawResults = list;
+          totalCount = Number(
+            response.data?.count ?? response.data?.total ?? list.length
+          );
+          if (list.length > 0 || response.data?.count !== undefined) {
+            break;
+          }
+        }
+      } catch {
+        // Probar siguiente combinación si include o el nombre del campo varía
+      }
+    }
+
+    const paginatedRaw =
+      rawResults.length > limit
+        ? rawResults.slice((page - 1) * limit, page * limit)
+        : rawResults;
+
+    const normalized: OportunityDocumentItem[] = paginatedRaw.map((doc: any) => {
+      const rawUrl = String(
+        doc.url || doc.fileurl || doc.fileUrl || doc.path || ''
+      ).trim();
+      const rawName = String(
+        doc.name ||
+          doc.filename ||
+          doc.fileName ||
+          (rawUrl ? rawUrl.split('/').pop() : '') ||
+          'Documento'
+      );
+
+      return {
+        id: String(doc.id || doc._id || `${oportunityId}-${rawName}`),
+        oportunityId: String(
+          doc.oportunityId || doc.oportunityid || oportunityId
+        ),
+        name: rawName,
+        url: rawUrl,
+        fileType:
+          doc.filetype?.name ||
+          doc.filestype?.name ||
+          (typeof doc.filetype === 'string' ? doc.filetype : '') ||
+          doc.fileType ||
+          doc.type ||
+          doc.mimetype ||
+          '',
+        size: Number(doc.size || doc.filesize || 0) || undefined,
+        createdAt: doc.createdAt ? String(doc.createdAt).split('T')[0] : '',
+        uploadedBy:
+          doc.uploadedby?.name ||
+          doc.createdby?.name ||
+          doc.user?.name ||
+          '',
+      };
+    });
+
+    return {
+      results: normalized,
+      total: Math.max(totalCount, normalized.length),
+    };
+  },
+
+  async getFileTypes(): Promise<CatalogOptionItem[]> {
+    try {
+      const response = await apiClient.get('/filetypes', {
+        params: { all: 1, order: 'name' },
+        skipGlobalErrorAlert: true,
+      });
+      const list =
+        response.data?.results ||
+        response.data?.data ||
+        (Array.isArray(response.data) ? response.data : []);
+      if (!Array.isArray(list)) return [];
+      return list
+        .map((item: any) => ({
+          id: String(item.id || item._id || ''),
+          name: String(item.name || item.title || '').trim(),
+        }))
+        .filter((item) => item.id && item.name);
+    } catch {
+      return [];
+    }
+  },
+
+  async resolveSessionAndProjectContext(params: {
+    oportunityId?: string;
+    prospectId?: string;
+    ejecutiveId?: string;
+    companyId?: string;
+    phaseId?: string;
+  }): Promise<{
+    ejecutiveId: string;
+    companyId: string;
+    prospectId: string;
+    phaseId: string;
+  }> {
+    const { user, tokenSession } = useAuthStore.getState();
+    let jwtPayload: Record<string, any> = {};
+    if (tokenSession && typeof window !== 'undefined') {
+      try {
+        const parts = tokenSession.split('.');
+        if (parts.length === 3) {
+          jwtPayload = JSON.parse(atob(parts[1])) || {};
+        }
+      } catch {
+        // Ignorar si el JWT no es decodificable
+      }
+    }
+
+    let ejecutiveId = String(
+      user?.id ||
+        user?._id ||
+        jwtPayload?.id ||
+        jwtPayload?._id ||
+        params.ejecutiveId ||
+        ''
+    ).trim();
+
+    let companyId = String(
+      user?.companyId ||
+        (typeof user?.company === 'string'
+          ? user.company
+          : user?.company?.id) ||
+        jwtPayload?.companyId ||
+        jwtPayload?.company ||
+        params.companyId ||
+        ''
+    ).trim();
+
+    let prospectId = String(params.prospectId || '').trim();
+    let phaseId = String(params.phaseId || '').trim();
+
+    if (params.oportunityId && (!companyId || !ejecutiveId || !prospectId || !phaseId)) {
+      try {
+        const opRes = await apiClient.get(`/oportunities/${params.oportunityId}`, {
+          params: { include: 'prospect' },
+          skipGlobalErrorAlert: true,
+        });
+        const opData =
+          opRes.data?.results?.[0] ||
+          opRes.data?.data ||
+          opRes.data ||
+          {};
+        if (!prospectId) {
+          prospectId = String(
+            opData.prospectId || opData.prospect?.id || ''
+          ).trim();
+        }
+        if (!ejecutiveId) {
+          ejecutiveId = String(
+            opData.ejecutiveId ||
+              opData.prospect?.ejecutiveId ||
+              opData.soldbyId ||
+              ''
+          ).trim();
+        }
+        if (!companyId) {
+          companyId = String(
+            opData.companyId ||
+              opData.company?.id ||
+              opData.prospect?.companyId ||
+              ''
+          ).trim();
+        }
+        if (!phaseId) {
+          phaseId = String(opData.phaseId || opData.phase?.id || '').trim();
+        }
+      } catch {
+        // Continuar con fallback de usuario si /oportunities/:id falla
+      }
+    }
+
+    if (!companyId && ejecutiveId) {
+      try {
+        const execRes = await apiClient.get(`/ejecutives/${ejecutiveId}`, {
+          skipGlobalErrorAlert: true,
+        });
+        const execData =
+          execRes.data?.results?.[0] ||
+          execRes.data?.data ||
+          execRes.data ||
+          {};
+        companyId = String(
+          execData.companyId ||
+            (typeof execData.company === 'string'
+              ? execData.company
+              : execData.company?.id) ||
+            ''
+        ).trim();
+      } catch {
+        // Ignorar si /ejecutives/:id no está disponible
+      }
+    }
+
+    return { ejecutiveId, companyId, prospectId, phaseId };
+  },
+
+  async uploadOportunityFile(
+    params: UploadOportunityFileParams
+  ): Promise<UploadOportunityFileResult> {
+    const { file, name, oportunityId, filestypesId } = params;
+
+    const { ejecutiveId, companyId: company, prospectId } =
+      await this.resolveSessionAndProjectContext({
+        oportunityId,
+        prospectId: params.prospectId,
+        ejecutiveId: params.ejecutiveId,
+        companyId: params.company,
+      });
+
+    const formData = new FormData();
+    formData.append('file', file);
+    if (name.trim()) formData.append('name', name.trim());
+    if (ejecutiveId) formData.append('ejecutiveId', ejecutiveId);
+    if (company) formData.append('company', company);
+    if (filestypesId) formData.append('filestypesId', filestypesId);
+    formData.append('oportunityId', oportunityId);
+    if (prospectId) formData.append('prospectId', prospectId);
+
+    const response = await apiClient.post(
+      `/files/fileuploaddataoportunity/${encodeURIComponent(oportunityId)}`,
+      formData,
+      {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      }
+    );
+
+    if (typeof response.data === 'string' && response.data.trim()) {
+      return {
+        url: response.data.trim(),
+        documentCreated: false,
+      };
+    }
+
+    const data =
+      response.data?.results?.[0] ||
+      response.data?.results ||
+      response.data?.document ||
+      response.data?.data ||
+      response.data?.file ||
+      response.data ||
+      {};
+
+    const resolvedUrl = String(
+      data?.url ||
+        data?.fileurl ||
+        data?.fileUrl ||
+        data?.location ||
+        data?.path ||
+        data?.name ||
+        ''
+    ).trim();
+
+    // Si el endpoint ya devolvió el registro creado en documents (id + oportunityId/filestypesId), evitar duplicarlo
+    const alreadyCreatedDoc = Boolean(
+      (data?.id || data?._id) &&
+        (data?.oportunityId || data?.filestypesId || response.data?.document)
+    );
+
+    if (alreadyCreatedDoc) {
+      return {
+        url: resolvedUrl,
+        documentCreated: true,
+        document: {
+          id: String(data.id || data._id),
+          oportunityId: String(data.oportunityId || oportunityId),
+          name: String(data.name || name),
+          url: resolvedUrl,
+          fileType:
+            data.filetype?.name ||
+            data.filestype?.name ||
+            data.fileType ||
+            '',
+          createdAt: data.createdAt
+            ? String(data.createdAt).split('T')[0]
+            : new Date().toISOString().split('T')[0],
+        },
+      };
+    }
+
+    if (!resolvedUrl) {
+      throw new Error(
+        'El servidor subió el archivo pero no devolvió una URL válida.'
+      );
+    }
+
+    return {
+      url: resolvedUrl,
+      documentCreated: false,
+    };
+  },
+
+  async createOportunityDocument(
+    payload: CreateOportunityDocumentDto
+  ): Promise<OportunityDocumentItem> {
+    const body: Record<string, any> = {
+      name: payload.name.trim(),
+      url: payload.url.trim(),
+      oportunityId: payload.oportunityId,
+    };
+    if (payload.prospectId) {
+      body.prospectId = payload.prospectId;
+    }
+    if (payload.filestypesId) {
+      body.filestypesId = payload.filestypesId;
+    }
+
+    const response = await apiClient.post('/documents', body);
+    const created =
+      response.data?.results?.[0] ||
+      response.data?.document ||
+      response.data?.data ||
+      response.data;
+
+    return {
+      id: String(created?.id || created?._id || `doc-${Date.now()}`),
+      oportunityId: String(created?.oportunityId || payload.oportunityId),
+      name: String(created?.name || payload.name),
+      url: String(created?.url || payload.url),
+      fileType:
+        created?.filetype?.name ||
+        created?.filestype?.name ||
+        created?.fileType ||
+        '',
+      createdAt: created?.createdAt
+        ? String(created.createdAt).split('T')[0]
+        : new Date().toISOString().split('T')[0],
+    };
+  },
+
+  // 1.3 Seguimientos del prospecto (/trackings?limit=5&skip=1&include=action&order=-createdAt&where={"prospectId":...}&count=1)
+  async getTrackingsByProspectId(
+    params: ProspectTrackingsFetchParams
+  ): Promise<ProspectTrackingsFetchResult> {
+    const { prospectId, page = 1, limit = 5 } = params;
+    if (!prospectId) return { results: [], total: 0 };
+
+    const attempts: Array<{ where: Record<string, string>; include?: string }> = [
+      { where: { prospectId }, include: 'action' },
+      { where: { prospectId } },
+      { where: { prospectid: prospectId }, include: 'action' },
+    ];
+
+    let rawResults: any[] = [];
+    let totalCount = 0;
+
+    for (const attempt of attempts) {
+      try {
+        const queryParams: Record<string, any> = {
+          limit,
+          skip: page,
+          order: '-createdAt',
+          where: JSON.stringify(attempt.where),
+          count: 1,
+        };
+        if (attempt.include) {
+          queryParams.include = attempt.include;
+        }
+
+        const response = await apiClient.get('/trackings', {
+          params: queryParams,
+          skipGlobalErrorAlert: true,
+        });
+
+        const list =
+          response.data?.results ||
+          response.data?.data ||
+          (Array.isArray(response.data) ? response.data : []);
+
+        if (Array.isArray(list)) {
+          rawResults = list;
+          totalCount = Number(
+            response.data?.count ?? response.data?.total ?? list.length
+          );
+          if (list.length > 0 || response.data?.count !== undefined) {
+            break;
+          }
+        }
+      } catch {
+        // Probar siguiente combinación si include o campo difieren
+      }
+    }
+
+    const paginatedRaw =
+      rawResults.length > limit
+        ? rawResults.slice((page - 1) * limit, page * limit)
+        : rawResults;
+
+    const normalized: ProspectTrackingItem[] = paginatedRaw.map((trk: any) => ({
+      id: String(trk.id || trk._id || `${prospectId}-${trk.createdAt || Math.random()}`),
+      prospectId: String(trk.prospectId || trk.prospectid || prospectId),
+      oportunityId: trk.oportunityId || trk.oportunityid || undefined,
+      reason: String(
+        trk.reason ||
+          trk.action?.name ||
+          trk.subject ||
+          'Seguimiento registrado'
+      ),
+      observations: String(
+        trk.observations ||
+          trk.observation ||
+          trk.comments ||
+          trk.description ||
+          ''
+      ).trim(),
+      actionName: String(
+        trk.action?.name ||
+          trk.actionName ||
+          trk.type ||
+          'Seguimiento'
+      ),
+      createdAt: String(trk.createdAt || trk.date_from || trk.updatedAt || ''),
+      createdByName:
+        trk.createdby?.name ||
+        trk.ejecutive?.name ||
+        trk.user?.name ||
+        trk.createdBy?.name ||
+        '',
+    }));
+
+    return {
+      results: normalized,
+      total: Math.max(totalCount, normalized.length),
+    };
+  },
+
+  async getTrackingActions(): Promise<CatalogOptionItem[]> {
+    try {
+      const response = await apiClient.get('/actions', {
+        params: { limit: 100, order: 'name' },
+        skipGlobalErrorAlert: true,
+      });
+      const list =
+        response.data?.results ||
+        response.data?.data ||
+        (Array.isArray(response.data) ? response.data : []);
+      if (!Array.isArray(list)) return [];
+      return list
+        .map((item: any) => ({
+          id: String(item.id || item._id || ''),
+          name: String(item.name || item.title || '').trim(),
+        }))
+        .filter((item) => item.id && item.name);
+    } catch {
+      return [];
+    }
+  },
+
+  async createTracking(
+    payload: CreateTrackingDto
+  ): Promise<ProspectTrackingItem> {
+    const ctx = await this.resolveSessionAndProjectContext({
+      oportunityId: payload.oportunityId,
+      prospectId: payload.prospectId,
+      ejecutiveId: payload.createdbyId,
+      companyId: payload.companyId,
+      phaseId: payload.phaseId,
+    });
+
+    const body: Record<string, any> = {
+      prospectId: ctx.prospectId || payload.prospectId,
+      reason: payload.reason.trim(),
+      observations: payload.observations.trim(),
+      status: '2',
+    };
+    if (payload.oportunityId) {
+      body.oportunityId = payload.oportunityId;
+    }
+    if (payload.actionId) {
+      body.actionId = payload.actionId;
+    }
+    if (ctx.companyId) {
+      body.companyId = ctx.companyId;
+    }
+    if (ctx.ejecutiveId) {
+      body.createdbyId = ctx.ejecutiveId;
+    }
+    if (ctx.phaseId) {
+      body.phaseId = ctx.phaseId;
+    }
+
+    const response = await apiClient.post('/trackings', body);
+    const created =
+      response.data?.results?.[0] ||
+      response.data?.tracking ||
+      response.data?.data ||
+      response.data;
+
+    return {
+      id: String(created?.id || created?._id || `trk-${Date.now()}`),
+      prospectId: String(created?.prospectId || payload.prospectId),
+      oportunityId: created?.oportunityId || payload.oportunityId,
+      reason: String(created?.reason || payload.reason),
+      observations: String(created?.observations || payload.observations),
+      actionName: String(created?.action?.name || 'Seguimiento'),
+      createdAt: String(created?.createdAt || new Date().toISOString()),
+    };
+  },
   async getOrders(): Promise<LicitacionOrder[]> {
     const response = await apiClient.get('/orders', {
       params: { limit: 15, count: 1 },

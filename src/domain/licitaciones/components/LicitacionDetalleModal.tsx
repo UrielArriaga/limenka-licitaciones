@@ -37,18 +37,19 @@ import {
 import { StatusBadge } from './StatusBadge';
 import { useExpedienteInteligente } from '../hooks/useExpedienteInteligente';
 
-interface LicitacionDetalleModalProps {
-  licitacion: Licitacion | null;
-  onClose: () => void;
-  onPendingCreated?: () => void;
-}
-
-type ExpedienteTab =
+export type ExpedienteTab =
   | 'documentos'
   | 'extracciones'
   | 'requisitos'
   | 'rag'
   | 'auditoria';
+
+interface LicitacionDetalleModalProps {
+  licitacion: Licitacion | null;
+  onClose: () => void;
+  onPendingCreated?: () => void;
+  initialTab?: ExpedienteTab;
+}
 
 const EXTRACTION_CATEGORY_META: Record<
   ExtractionCategory,
@@ -101,8 +102,18 @@ export const LicitacionDetalleModal: React.FC<LicitacionDetalleModalProps> = ({
   licitacion,
   onClose,
   onPendingCreated,
+  initialTab = 'documentos',
 }) => {
-  const [activeTab, setActiveTab] = useState<ExpedienteTab>('documentos');
+  const tabResetKey = `${licitacion?.id || ''}:${initialTab}`;
+  const [activeTabState, setActiveTabState] = useState<{
+    key: string;
+    tab: ExpedienteTab;
+  }>({ key: tabResetKey, tab: initialTab });
+  const activeTab =
+    activeTabState.key === tabResetKey ? activeTabState.tab : initialTab;
+  const setActiveTab = (tab: ExpedienteTab) => {
+    setActiveTabState({ key: tabResetKey, tab });
+  };
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Estado de edición manual de extracciones IA (formulario amigable por campo)

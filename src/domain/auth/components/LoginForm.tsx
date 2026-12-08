@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { User, Lock, Eye, EyeOff, Loader2, AlertCircle, ArrowRight, Sparkles } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
-import { toast } from '@/lib/alerts';
+import { notifyApiError, toast } from '@/lib/alerts';
 
 export const LoginForm: React.FC = () => {
   const { login, isLoading, error } = useAuth();
@@ -25,8 +25,8 @@ export const LoginForm: React.FC = () => {
       toast.success('¡Sesión iniciada correctamente!', {
         description: 'Bienvenido de vuelta a Limenka Licitaciones.',
       });
-    } catch (err: any) {
-      toast.error(err.message || 'Error al iniciar sesión');
+    } catch (err: unknown) {
+      notifyApiError(err, 'iniciar sesión');
     }
   };
 
