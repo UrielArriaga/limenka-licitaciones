@@ -23,8 +23,12 @@ import {
 } from '@/domain/licitaciones/components/ProjectPreviewPanel';
 import { ProyectosTableView } from '@/domain/licitaciones/components/ProyectosTableView';
 import {
+  AlertTriangle,
+  Bell,
   Building,
   Calendar,
+  ChevronDown,
+  ChevronUp,
   Columns3,
   DollarSign,
   Eye,
@@ -36,6 +40,12 @@ import {
   Table2,
   User,
 } from 'lucide-react';
+import {
+  TenderDateAlert,
+  getAlertStyle,
+  getMostUrgentAlert,
+  getUrgentProjectAlerts,
+} from '@/domain/licitaciones/utils/dateAlerts';
 import { toast } from '@/lib/alerts';
 import { useDebounce } from '@/shared/hooks/useDebounce';
 
@@ -113,6 +123,8 @@ export const ProyectosWorkspaceView: React.FC<ProyectosWorkspaceViewProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const debouncedSearch = useDebounce(searchTerm, 300);
   const [phaseFilter, setPhaseFilter] = useState<string>('todas');
+  const [onlyAlertsFilter, setOnlyAlertsFilter] = useState<boolean>(false);
+  const [isAlertsExpanded, setIsAlertsExpanded] = useState<boolean>(true);
   const [viewMode, setViewMode] = useState<ViewMode>('kanban');
   const [isLoading, setIsLoading] = useState(true);
 
@@ -186,6 +198,29 @@ export const ProyectosWorkspaceView: React.FC<ProyectosWorkspaceViewProps> = ({
       .then((data) => {
         if (!isMounted) return;
         setProjects(data);
+
+        // Notificar una sola vez al cargar si hay fechas críticas (vencidas, hoy o ≤ 3 días)
+        const criticalAlerts = data
+          .flatMap((prj) => getUrgentProjectAlerts(prj))
+          .filter(
+            (a) =>
+              a.severity === 'today' ||
+              a.severity === 'overdue' ||
+              a.severity === 'critical'
+          );
+        if (criticalAlerts.length > 0) {
+          const top = criticalAlerts[0];
+          const extraCount = criticalAlerts.length - 1;
+          toast.warning(
+            `Tienes ${criticalAlerts.length} fecha${criticalAlerts.length === 1 ? '' : 's'} crítica${criticalAlerts.length === 1 ? '' : 's'}`,
+            {
+              description: `${top.projectFolio} • ${top.milestoneLabel}: ${top.relativeText} (${top.date})${
+                extraCount > 0 ? ` y ${extraCount} más.` : ''
+              }`,
+              duration: 6000,
+            }
+          );
+        }
       })
       .finally(() => {
         if (isMounted) setIsLoading(false);
@@ -236,11 +271,54 @@ export const ProyectosWorkspaceView: React.FC<ProyectosWorkspaceViewProps> = ({
     return Array.from(phasesMap.values());
   }, [config.defaultPhases, projects]);
 
+  // Alertas consolidadas de fechas de Presentación, Fallo y Entrega (≤ 7 días o vencidas)
+  const allDateAlerts = useMemo<TenderDateAlert[]>(() => {
+    const list = projects.flatMap((prj) => getUrgentProjectAlerts(prj));
+    const priority: Record<TenderDateAlert['severity'], number> = {
+      today: 0,
+      overdue: 1,
+      critical: 2,
+      upcoming: 3,
+      scheduled: 4,
+    };
+    return list.sort((a, b) => {
+      const diff = priority[a.severity] - priority[b.severity];
+      if (diff !== 0) return diff;
+      return a.daysRemaining - b.daysRemaining;
+    });
+  }, [projects]);
+
+  const projectIdsWithAlerts = useMemo(
+    () => new Set(allDateAlerts.map((a) => a.projectId)),
+    [allDateAlerts]
+  );
+
+  const overdueOrTodayCount = useMemo(
+    () =>
+      allDateAlerts.filter(
+        (a) => a.severity === 'overdue' || a.severity === 'today'
+      ).length,
+    [allDateAlerts]
+  );
+
+  const criticalCount = useMemo(
+    () => allDateAlerts.filter((a) => a.severity === 'critical').length,
+    [allDateAlerts]
+  );
+
+  const upcomingCount = useMemo(
+    () => allDateAlerts.filter((a) => a.severity === 'upcoming').length,
+    [allDateAlerts]
+  );
+
   const searchedProjects = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
-    if (!q) return projects;
-    return projects.filter(
-      (p) =>
+    return projects.filter((p) => {
+      if (onlyAlertsFilter && !projectIdsWithAlerts.has(p.id)) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         p.name.toLowerCase().includes(q) ||
         p.prospectName?.toLowerCase().includes(q) ||
         p.institution?.toLowerCase().includes(q) ||
@@ -250,8 +328,9 @@ export const ProyectosWorkspaceView: React.FC<ProyectosWorkspaceViewProps> = ({
         p.character?.toLowerCase().includes(q) ||
         p.notes?.toLowerCase().includes(q) ||
         p.assignedTo?.toLowerCase().includes(q)
-    );
-  }, [projects, debouncedSearch]);
+      );
+    });
+  }, [projects, debouncedSearch, onlyAlertsFilter, projectIdsWithAlerts]);
 
   const filteredProjects = useMemo(() => {
     if (viewMode === 'kanban' || phaseFilter === 'todas') {
@@ -403,6 +482,21 @@ export const ProyectosWorkspaceView: React.FC<ProyectosWorkspaceViewProps> = ({
             <span className="text-xs text-slate-500 font-medium whitespace-nowrap">
               <strong>{filteredProjects.length}</strong> {config.countLabel}
             </span>
+
+            {allDateAlerts.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setOnlyAlertsFilter((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer whitespace-nowrap ${
+                  onlyAlertsFilter
+                    ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                    : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                }`}
+              >
+                <Bell className="w-3.5 h-3.5" />
+                <span>Solo con alertas ({projectIdsWithAlerts.size})</span>
+              </button>
+            )}
           </div>
 
           {viewMode === 'table' && (
@@ -447,6 +541,99 @@ export const ProyectosWorkspaceView: React.FC<ProyectosWorkspaceViewProps> = ({
             </div>
           )}
         </div>
+
+        {/* Panel de Alertas de Fechas Clave (Presentación, Fallo y Entrega) */}
+        {!isLoading && allDateAlerts.length > 0 && (
+          <div className="bg-white rounded-2xl border border-amber-200/90 shadow-xs overflow-hidden">
+            <div className="px-4 py-3 bg-gradient-to-r from-amber-50/90 via-orange-50/50 to-white flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-xs sm:text-sm font-bold text-slate-900">
+                    Alertas de Fechas Clave (Presentación, Fallo y Entrega)
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                    {overdueOrTodayCount > 0 && (
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">
+                        {overdueOrTodayCount} hoy / vencida
+                        {overdueOrTodayCount === 1 ? '' : 's'}
+                      </span>
+                    )}
+                    {criticalCount > 0 && (
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-orange-100 text-orange-700">
+                        {criticalCount} urgente{criticalCount === 1 ? '' : 's'} (≤ 3 días)
+                      </span>
+                    )}
+                    {upcomingCount > 0 && (
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                        {upcomingCount} próxima{upcomingCount === 1 ? '' : 's'} (≤ 7 días)
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsAlertsExpanded((prev) => !prev)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+              >
+                <span>{isAlertsExpanded ? 'Ocultar' : 'Ver alertas'}</span>
+                {isAlertsExpanded ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+
+            {isAlertsExpanded && (
+              <div className="p-3 bg-slate-50/40 border-t border-amber-100 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 max-h-56 overflow-y-auto">
+                {allDateAlerts.map((alert) => {
+                  const style = getAlertStyle(alert.severity);
+                  return (
+                    <button
+                      key={`${alert.projectId}-${alert.milestone}`}
+                      type="button"
+                      onClick={() => {
+                        const target = projects.find(
+                          (p) => p.id === alert.projectId
+                        );
+                        if (target) handleSelectProjectForPreview(target);
+                      }}
+                      className={`p-3 rounded-xl border text-left transition-all hover:shadow-xs cursor-pointer flex items-start justify-between gap-2.5 ${style.cardBorderClass}`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${style.dotClass}`}
+                          />
+                          <span className="font-mono text-[11px] font-bold text-slate-800 truncate">
+                            {alert.projectFolio}
+                          </span>
+                        </div>
+                        <p className="text-xs font-semibold text-slate-900 truncate mt-0.5">
+                          {alert.projectName}
+                        </p>
+                        <p className="text-[11px] text-slate-600 mt-0.5">
+                          <strong>{alert.milestoneLabel}</strong> • {alert.date}
+                        </p>
+                      </div>
+
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border whitespace-nowrap shrink-0 ${style.badgeClass}`}
+                      >
+                        {alert.relativeText}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Contenido Principal a ancho completo: Kanban o Tabla */}
         {isLoading ? (
@@ -500,6 +687,10 @@ export const ProyectosWorkspaceView: React.FC<ProyectosWorkspaceViewProps> = ({
                     {columnProjects.map((prj) => {
                       const isSelected =
                         isPreviewOpen && previewProjectId === prj.id;
+                      const topAlert = getMostUrgentAlert(prj);
+                      const topAlertStyle = topAlert
+                        ? getAlertStyle(topAlert.severity)
+                        : null;
                       return (
                         <div
                           key={prj.id}
@@ -507,9 +698,27 @@ export const ProyectosWorkspaceView: React.FC<ProyectosWorkspaceViewProps> = ({
                           className={`bg-white p-4 rounded-xl border transition-all cursor-pointer group ${
                             isSelected
                               ? 'border-blue-500 ring-2 ring-blue-100 shadow-sm'
-                              : 'border-slate-200/90 shadow-xs hover:shadow-md hover:border-blue-300'
+                              : topAlert?.severity === 'today' ||
+                                  topAlert?.severity === 'overdue'
+                                ? 'border-rose-300 shadow-xs hover:shadow-md'
+                                : 'border-slate-200/90 shadow-xs hover:shadow-md hover:border-blue-300'
                           }`}
                         >
+                          {topAlert && topAlertStyle && (
+                            <div
+                              className={`mb-2.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center justify-between gap-2 ${topAlertStyle.badgeClass}`}
+                            >
+                              <span className="inline-flex items-center gap-1.5 truncate">
+                                <AlertTriangle className="w-3 h-3 shrink-0" />
+                                <span className="truncate">
+                                  {topAlert.milestoneLabel}
+                                </span>
+                              </span>
+                              <span className="font-bold whitespace-nowrap shrink-0">
+                                {topAlert.relativeText}
+                              </span>
+                            </div>
+                          )}
                           <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mb-2">
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span

@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Building2,
   Calendar,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import { LicitacionProject } from '../types/licitacion.types';
 import { getPhaseMeta } from './ProjectPreviewPanel';
+import { getAlertStyle, getMostUrgentAlert } from '../utils/dateAlerts';
 
 interface ProyectosTableViewProps {
   projects: LicitacionProject[];
@@ -68,6 +70,10 @@ export const ProyectosTableView: React.FC<ProyectosTableViewProps> = ({
             {projects.map((prj) => {
               const isSelected = selectedProjectId === prj.id;
               const phaseMeta = getPhaseMeta(prj.phaseName);
+              const topAlert = getMostUrgentAlert(prj);
+              const topAlertStyle = topAlert
+                ? getAlertStyle(topAlert.severity)
+                : null;
 
               return (
                 <tr
@@ -165,11 +171,21 @@ export const ProyectosTableView: React.FC<ProyectosTableViewProps> = ({
 
                   {/* Fecha y Responsable */}
                   <td className="py-3.5 px-3 whitespace-nowrap">
-                    <div className="space-y-0.5">
+                    <div className="space-y-1">
                       <div className="flex items-center gap-1 text-xs text-slate-600">
                         <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
-                        <span>{prj.expectedDate || 'Sin fecha'}</span>
+                        <span>
+                          {prj.presentationDate || prj.expectedDate || 'Sin fecha'}
+                        </span>
                       </div>
+                      {topAlert && topAlertStyle && (
+                        <span
+                          className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border ${topAlertStyle.badgeClass}`}
+                        >
+                          <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                          <span>{topAlert.shortText}</span>
+                        </span>
+                      )}
                       <div className="flex items-center gap-1 text-[11px] text-slate-400">
                         <User className="w-3 h-3 shrink-0" />
                         <span className="max-w-[120px] truncate">

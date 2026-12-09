@@ -46,6 +46,11 @@ import { licitacionesService } from '../services/licitacionesService';
 import { useExpedienteInteligente } from '../hooks/useExpedienteInteligente';
 import { StatusBadge } from './StatusBadge';
 import { ExpedienteTab } from './LicitacionDetalleModal';
+import {
+  evaluateSingleDate,
+  getAlertStyle,
+  getUrgentProjectAlerts,
+} from '../utils/dateAlerts';
 
 export interface ProjectPhaseOption {
   id: string;
@@ -766,6 +771,7 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
     }).format(val);
 
   const resolvedQuoteUrl = buildSpaceFileUrl(project.quoteurl);
+  const projectUrgentAlerts = getUrgentProjectAlerts(project);
   const resolvedBasesUrl = project.basesUrl
     ? /^https?:\/\//i.test(project.basesUrl)
       ? project.basesUrl
@@ -2091,6 +2097,39 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
                 {/* SECCIÓN 1: RESUMEN GENERAL */}
                 {activeSection === 'resumen' && (
                   <div className="space-y-5">
+                    {/* Alertas de fechas próximas o vencidas para este proyecto */}
+                    {projectUrgentAlerts.length > 0 && (
+                      <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-2">
+                        <div className="flex items-center gap-2 text-xs font-bold text-amber-950">
+                          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                          <span>
+                            Atención: {projectUrgentAlerts.length} fecha
+                            {projectUrgentAlerts.length === 1 ? '' : 's'} clave
+                            requiere
+                            {projectUrgentAlerts.length === 1 ? '' : 'n'}{' '}
+                            seguimiento
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {projectUrgentAlerts.map((alert) => {
+                            const style = getAlertStyle(alert.severity);
+                            return (
+                              <span
+                                key={alert.milestone}
+                                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-xl border ${style.badgeClass}`}
+                              >
+                                <Calendar className="w-3 h-3 shrink-0" />
+                                <span>
+                                  {alert.milestoneLabel}: {alert.date} (
+                                  {alert.relativeText})
+                                </span>
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Tarjeta rápida de Cotización (quoteurl) */}
                     <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
@@ -2207,40 +2246,70 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
                           )}
                         </div>
 
-                        {/* Fechas Clave: Presentación, Fallo y Entrega */}
+                        {/* Fechas Clave: Presentación, Fallo y Entrega con cuenta regresiva */}
                         {(project.presentationDate ||
                           project.failDate ||
                           project.deliveryDate) && (
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                            <div className="p-2.5 rounded-xl bg-blue-50/60 border border-blue-100">
-                              <span className="text-[10px] font-bold uppercase tracking-wider text-blue-600 flex items-center gap-1">
-                                <Calendar className="w-3 h-3" />
-                                Presentación
-                              </span>
-                              <p className="text-xs font-bold text-slate-900 mt-1">
-                                {project.presentationDate || 'Sin fecha'}
-                              </p>
-                            </div>
-
-                            <div className="p-2.5 rounded-xl bg-amber-50/60 border border-amber-100">
-                              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 flex items-center gap-1">
-                                <Calendar className="w-3 h-3" />
-                                Fallo
-                              </span>
-                              <p className="text-xs font-bold text-slate-900 mt-1">
-                                {project.failDate || 'Sin fecha'}
-                              </p>
-                            </div>
-
-                            <div className="p-2.5 rounded-xl bg-emerald-50/60 border border-emerald-100">
-                              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 flex items-center gap-1">
-                                <Calendar className="w-3 h-3" />
-                                Entrega
-                              </span>
-                              <p className="text-xs font-bold text-slate-900 mt-1">
-                                {project.deliveryDate || 'Sin fecha'}
-                              </p>
-                            </div>
+                            {(
+                              [
+                                {
+                                  label: 'Presentación',
+                                  date: project.presentationDate,
+                                  baseClass: 'bg-blue-50/60 border-blue-100',
+                                  labelClass: 'text-blue-600',
+                                },
+                                {
+                                  label: 'Fallo',
+                                  date: project.failDate,
+                                  baseClass: 'bg-amber-50/60 border-amber-100',
+                                  labelClass: 'text-amber-700',
+                                },
+                                {
+                                  label: 'Entrega',
+                                  date: project.deliveryDate,
+                                  baseClass:
+                                    'bg-emerald-50/60 border-emerald-100',
+                                  labelClass: 'text-emerald-700',
+                                },
+                              ] as const
+                            ).map((item) => {
+                              const evalInfo = evaluateSingleDate(item.date);
+                              const alertStyle = evalInfo
+                                ? getAlertStyle(evalInfo.severity)
+                                : null;
+                              const isUrgent =
+                                evalInfo && evalInfo.severity !== 'scheduled';
+                              return (
+                                <div
+                                  key={item.label}
+                                  className={`p-2.5 rounded-xl border ${
+                                    isUrgent && alertStyle
+                                      ? alertStyle.cardBorderClass
+                                      : item.baseClass
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span
+                                      className={`text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 ${item.labelClass}`}
+                                    >
+                                      <Calendar className="w-3 h-3" />
+                                      {item.label}
+                                    </span>
+                                    {evalInfo && alertStyle && (
+                                      <span
+                                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${alertStyle.badgeClass}`}
+                                      >
+                                        {evalInfo.relativeText}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-xs font-bold text-slate-900 mt-1.5">
+                                    {item.date || 'Sin fecha'}
+                                  </p>
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
 
