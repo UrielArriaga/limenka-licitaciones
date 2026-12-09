@@ -5,6 +5,7 @@ import {
   CreateLicitacionDto,
   LicitacionesFilterOptions,
   LicitacionProject,
+  ProjectSourceType,
   LicitacionOrder,
   LicitacionPending,
   LicitacionProduct,
@@ -54,6 +55,182 @@ export async function calculateFileChecksum(file: File): Promise<string> {
   const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
   const hashArray = Array.from(new Uint8Array(hashBuffer));
   return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Helper interno para consultar /tenders o /marketstudies en una sola petición
+ * incluyendo `oportunity` (para obtener quoteurl, monto y concepto).
+ */
+async function fetchEndpointCollection(
+  endpoint: '/tenders' | '/marketstudies',
+  limit = 50
+): Promise<any[]> {
+  try {
+    const response = await apiClient.get(endpoint, {
+      params: {
+        limit,
+        count: 1,
+        include: 'oportunity',
+      },
+    });
+    const list =
+      response.data?.results ||
+      response.data?.data ||
+      (Array.isArray(response.data) ? response.data : []);
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+function normalizeProjectRecord(
+  item: any,
+  sourceType: ProjectSourceType
+): LicitacionProject {
+  const op = item.oportunity || {};
+  const prospect = item.prospect || op.prospect || {};
+  const phase = item.phase || op.phase || {};
+  const recordId = String(item.id || item._id || '');
+  const linkedOportunityId = String(
+    item.oportunityId || item.oportunityid || op.id || op._id || ''
+  ).trim();
+  const defaultPrefix = sourceType === 'market_study' ? 'EST' : 'LIC';
+  const defaultName =
+    sourceType === 'market_study'
+      ? 'Estudio de Mercado'
+      : 'Proyecto de Licitación';
+  const defaultPhase = 'Nuevo';
+
+  const formatDateOnly = (raw?: any): string =>
+    raw ? String(raw).split('T')[0] : '';
+
+  const tenderNumber = String(item.number || '').trim();
+  const institution = String(
+    item.institution || item.entity || item.entidad || ''
+  ).trim();
+  const businessName = String(item.businessName || '').trim();
+  const presentationDate = formatDateOnly(item.presentationDate);
+  const failDate = formatDateOnly(item.failDate);
+  const deliveryDate = formatDateOnly(item.deliveryDate);
+
+  const requiredDocuments = Array.isArray(item.documents)
+    ? item.documents.map((d: any) => String(d)).filter(Boolean)
+    : [];
+
+  return {
+    id: recordId,
+    oportunityId: linkedOportunityId || undefined,
+    sourceType,
+    folio:
+      tenderNumber ||
+      item.folio ||
+      item.code ||
+      op.folio ||
+      item.concept ||
+      `${defaultPrefix}-${recordId.substring(0, 6)}`,
+    name:
+      item.name ||
+      item.title ||
+      op.concept ||
+      op.name ||
+      institution ||
+      businessName ||
+      tenderNumber ||
+      defaultName,
+    prospectId: String(
+      item.prospectId ||
+        item.prospectid ||
+        prospect.id ||
+        prospect._id ||
+        op.prospectId ||
+        ''
+    ),
+    prospectName:
+      institution ||
+      prospect.name ||
+      prospect.companyname ||
+      businessName ||
+      'Entidad Pública',
+    ejecutiveId: String(
+      item.ejecutiveId ||
+        op.ejecutiveId ||
+        prospect.ejecutiveId ||
+        prospect.ejecutive?.id ||
+        item.soldbyId ||
+        item.soldby?.id ||
+        ''
+    ),
+    companyId: String(
+      item.companyId ||
+        op.companyId ||
+        item.company?.id ||
+        prospect.companyId ||
+        prospect.company?.id ||
+        ''
+    ),
+    groupId: String(item.groupId || op.groupId || ''),
+    phaseId: String(item.phaseId || op.phaseId || phase.id || ''),
+    phaseName:
+      phase.name ||
+      item.phaseName ||
+      item.status ||
+      defaultPhase,
+    amount: Number(
+      item.amount ??
+        item.total ??
+        item.budget ??
+        op.amount ??
+        op.total ??
+        0
+    ),
+    expectedDate:
+      presentationDate ||
+      failDate ||
+      formatDateOnly(item.estimatedclossing) ||
+      formatDateOnly(item.expected_close_date) ||
+      formatDateOnly(item.deadline) ||
+      formatDateOnly(op.estimatedclossing) ||
+      formatDateOnly(item.createdAt),
+    assignedTo:
+      prospect.ejecutive?.name ||
+      item.ejecutive?.name ||
+      op.ejecutive?.name ||
+      item.soldby?.name ||
+      businessName ||
+      'Responsable Licitaciones',
+    quoteurl:
+      item.quoteurl ||
+      item.quoteUrl ||
+      op.quoteurl ||
+      op.quoteUrl ||
+      '',
+    number: tenderNumber || undefined,
+    numberType: item.numberType ? String(item.numberType) : undefined,
+    character: item.character ? String(item.character) : undefined,
+    institution: institution || undefined,
+    businessName: businessName || undefined,
+    basesUrl: item.basesUrl ? String(item.basesUrl).trim() : undefined,
+    presentationDate: presentationDate || undefined,
+    failDate: failDate || undefined,
+    deliveryDate: deliveryDate || undefined,
+    warranty: item.warranty ? String(item.warranty).trim() : undefined,
+    notes: item.notes ? String(item.notes).trim() : undefined,
+    requiredDocuments,
+    requiresDocs:
+      typeof item.requiresDocs === 'boolean' ? item.requiresDocs : undefined,
+    wantsDatasheets:
+      typeof item.wantsDatasheets === 'boolean'
+        ? item.wantsDatasheets
+        : undefined,
+    wantsDatasheetsLink:
+      typeof item.wantsDatasheetsLink === 'boolean'
+        ? item.wantsDatasheetsLink
+        : undefined,
+    wantsReferences:
+      typeof item.wantsReferences === 'boolean'
+        ? item.wantsReferences
+        : undefined,
+  };
 }
 
 /**
@@ -213,73 +390,108 @@ export const licitacionesService = {
     };
   },
 
-  // 1. Proyectos de Licitaciones (/oportunities y /oportunities/refactor)
-  async getProjects(): Promise<LicitacionProject[]> {
-    const list = await fetchBackendOpportunities(30);
+  // 1. Licitaciones (/tenders) y Estudios de Mercado (/marketstudies)
+  async getTenders(limit = 50): Promise<LicitacionProject[]> {
+    const list = await fetchEndpointCollection('/tenders', limit);
+    return list.map((item: any) => normalizeProjectRecord(item, 'tender'));
+  },
 
-    return list.map((item: any) => ({
-      id: String(item.id || item._id || ''),
-      folio:
-        item.folio ||
-        item.concept ||
-        `PRJ-${String(item.id || item._id || '').substring(0, 6)}`,
-      name:
-        item.concept ||
-        item.name ||
-        item.oportunity?.name ||
-        item.oportunity?.concept ||
-        'Proyecto de Licitación',
-      prospectId: String(
-        item.prospectId ||
-          item.prospectid ||
-          item.prospect?.id ||
-          item.prospect?._id ||
-          item.oportunity?.prospectId ||
-          item.oportunity?.prospect?.id ||
-          ''
-      ),
+  async createTender(dto: CreateLicitacionDto): Promise<LicitacionProject> {
+    const ctx = await this.resolveSessionAndProjectContext({});
+    const body: Record<string, any> = {
+      name: dto.titulo,
+      concept: dto.titulo,
+      amount: dto.presupuestoEstimado,
+      estimatedclossing: dto.fechaCierre,
+      observations: dto.descripcion,
+      entity: dto.entidad,
+    };
+    if (ctx.companyId) body.companyId = ctx.companyId;
+    if (ctx.ejecutiveId) body.ejecutiveId = ctx.ejecutiveId;
+
+    const response = await apiClient.post('/tenders', body);
+    const created =
+      response.data?.results?.[0] ||
+      response.data?.tender ||
+      response.data?.data ||
+      response.data ||
+      {};
+
+    const normalized = normalizeProjectRecord(
+      {
+        ...created,
+        name: created.name || created.concept || dto.titulo,
+        amount: created.amount ?? dto.presupuestoEstimado,
+        estimatedclossing: created.estimatedclossing || dto.fechaCierre,
+        entity: created.entity || dto.entidad,
+      },
+      'tender'
+    );
+
+    return {
+      ...normalized,
+      id: normalized.id || `tender-${Date.now()}`,
       prospectName:
-        item.prospect?.name ||
-        item.prospect?.companyname ||
-        item.oportunity?.prospect?.name ||
-        'Entidad Pública',
-      ejecutiveId: String(
-        item.ejecutiveId ||
-          item.prospect?.ejecutiveId ||
-          item.prospect?.ejecutive?.id ||
-          item.soldbyId ||
-          item.soldby?.id ||
-          ''
-      ),
-      companyId: String(
-        item.companyId ||
-          item.company?.id ||
-          item.prospect?.companyId ||
-          item.prospect?.company?.id ||
-          ''
-      ),
-      phaseId: String(item.phaseId || item.phase?.id || ''),
-      phaseName: item.phase?.name || 'Revisión de Bases',
-      amount: Number(item.amount || item.total || 0),
-      expectedDate: item.estimatedclossing
-        ? String(item.estimatedclossing).split('T')[0]
-        : item.expected_close_date
-          ? String(item.expected_close_date).split('T')[0]
-          : item.createdAt
-            ? String(item.createdAt).split('T')[0]
-            : '',
-      assignedTo:
-        item.prospect?.ejecutive?.name ||
-        item.ejecutive?.name ||
-        item.soldby?.name ||
-        'Responsable Licitaciones',
-      quoteurl:
-        item.quoteurl ||
-        item.quoteUrl ||
-        item.oportunity?.quoteurl ||
-        item.oportunity?.quoteUrl ||
-        '',
-    }));
+        normalized.prospectName && normalized.prospectName !== 'Entidad Pública'
+          ? normalized.prospectName
+          : dto.entidad,
+    };
+  },
+
+  async getMarketStudies(limit = 50): Promise<LicitacionProject[]> {
+    const list = await fetchEndpointCollection('/marketstudies', limit);
+    return list.map((item: any) =>
+      normalizeProjectRecord(item, 'market_study')
+    );
+  },
+
+  async createMarketStudy(
+    dto: CreateLicitacionDto
+  ): Promise<LicitacionProject> {
+    const ctx = await this.resolveSessionAndProjectContext({});
+    const body: Record<string, any> = {
+      name: dto.titulo,
+      concept: dto.titulo,
+      amount: dto.presupuestoEstimado,
+      estimatedclossing: dto.fechaCierre,
+      observations: dto.descripcion,
+      entity: dto.entidad,
+    };
+    if (ctx.companyId) body.companyId = ctx.companyId;
+    if (ctx.ejecutiveId) body.ejecutiveId = ctx.ejecutiveId;
+
+    const response = await apiClient.post('/marketstudies', body);
+    const created =
+      response.data?.results?.[0] ||
+      response.data?.marketstudy ||
+      response.data?.data ||
+      response.data ||
+      {};
+
+    const normalized = normalizeProjectRecord(
+      {
+        ...created,
+        name: created.name || created.concept || dto.titulo,
+        amount: created.amount ?? dto.presupuestoEstimado,
+        estimatedclossing: created.estimatedclossing || dto.fechaCierre,
+        entity: created.entity || dto.entidad,
+      },
+      'market_study'
+    );
+
+    return {
+      ...normalized,
+      id: normalized.id || `study-${Date.now()}`,
+      prospectName:
+        normalized.prospectName && normalized.prospectName !== 'Entidad Pública'
+          ? normalized.prospectName
+          : dto.entidad,
+    };
+  },
+
+  // Compatibilidad con llamadas previas
+  async getProjects(): Promise<LicitacionProject[]> {
+    return this.getTenders();
   },
 
   // 1.1 Productos vinculados a una oportunidad (/productsoportunities) con paginación
@@ -388,57 +600,40 @@ export const licitacionesService = {
     };
   },
 
-  // 1.2 Documentos vinculados a una oportunidad (/documents?where={"oportunityId":...})
+  // 1.2 Documentos vinculados a la oportunidad (/documents?where={"oportunityId":...})
   async getDocumentsByOportunityId(
     params: OportunityDocumentsFetchParams
   ): Promise<OportunityDocumentsFetchResult> {
     const { oportunityId, page = 1, limit = 10 } = params;
     if (!oportunityId) return { results: [], total: 0 };
 
-    const attempts: Array<{ where: Record<string, string>; include?: string }> = [
-      { where: { oportunityId }, include: 'filetype' },
-      { where: { oportunityId }, include: 'filestype' },
-      { where: { oportunityId } },
-      { where: { oportunityid: oportunityId } },
-    ];
-
     let rawResults: any[] = [];
     let totalCount = 0;
 
-    for (const attempt of attempts) {
-      try {
-        const queryParams: Record<string, any> = {
+    try {
+      const response = await apiClient.get('/documents', {
+        params: {
           limit,
           skip: page,
           count: 1,
-          where: JSON.stringify(attempt.where),
-        };
-        if (attempt.include) {
-          queryParams.include = attempt.include;
-        }
+          where: JSON.stringify({ oportunityId }),
+        },
+        skipGlobalErrorAlert: true,
+      });
 
-        const response = await apiClient.get('/documents', {
-          params: queryParams,
-          skipGlobalErrorAlert: true,
-        });
+      const list =
+        response.data?.results ||
+        response.data?.data ||
+        (Array.isArray(response.data) ? response.data : []);
 
-        const list =
-          response.data?.results ||
-          response.data?.data ||
-          (Array.isArray(response.data) ? response.data : []);
-
-        if (Array.isArray(list)) {
-          rawResults = list;
-          totalCount = Number(
-            response.data?.count ?? response.data?.total ?? list.length
-          );
-          if (list.length > 0 || response.data?.count !== undefined) {
-            break;
-          }
-        }
-      } catch {
-        // Probar siguiente combinación si include o el nombre del campo varía
+      if (Array.isArray(list)) {
+        rawResults = list;
+        totalCount = Number(
+          response.data?.count ?? response.data?.total ?? list.length
+        );
       }
+    } catch {
+      return { results: [], total: 0 };
     }
 
     const paginatedRaw =
@@ -757,57 +952,42 @@ export const licitacionesService = {
     };
   },
 
-  // 1.3 Seguimientos del prospecto (/trackings?limit=5&skip=1&include=action&order=-createdAt&where={"prospectId":...}&count=1)
-  async getTrackingsByProspectId(
+  // 1.3 Seguimientos de la oportunidad (/trackings?limit=5&skip=1&include=action&order=-createdAt&where={"oportunityId":...}&count=1)
+  async getTrackingsByOportunityId(
     params: ProspectTrackingsFetchParams
   ): Promise<ProspectTrackingsFetchResult> {
-    const { prospectId, page = 1, limit = 5 } = params;
-    if (!prospectId) return { results: [], total: 0 };
-
-    const attempts: Array<{ where: Record<string, string>; include?: string }> = [
-      { where: { prospectId }, include: 'action' },
-      { where: { prospectId } },
-      { where: { prospectid: prospectId }, include: 'action' },
-    ];
+    const { oportunityId, prospectId, page = 1, limit = 5 } = params;
+    if (!oportunityId) return { results: [], total: 0 };
 
     let rawResults: any[] = [];
     let totalCount = 0;
 
-    for (const attempt of attempts) {
-      try {
-        const queryParams: Record<string, any> = {
+    try {
+      const response = await apiClient.get('/trackings', {
+        params: {
           limit,
           skip: page,
+          include: 'action',
           order: '-createdAt',
-          where: JSON.stringify(attempt.where),
+          where: JSON.stringify({ oportunityId }),
           count: 1,
-        };
-        if (attempt.include) {
-          queryParams.include = attempt.include;
-        }
+        },
+        skipGlobalErrorAlert: true,
+      });
 
-        const response = await apiClient.get('/trackings', {
-          params: queryParams,
-          skipGlobalErrorAlert: true,
-        });
+      const list =
+        response.data?.results ||
+        response.data?.data ||
+        (Array.isArray(response.data) ? response.data : []);
 
-        const list =
-          response.data?.results ||
-          response.data?.data ||
-          (Array.isArray(response.data) ? response.data : []);
-
-        if (Array.isArray(list)) {
-          rawResults = list;
-          totalCount = Number(
-            response.data?.count ?? response.data?.total ?? list.length
-          );
-          if (list.length > 0 || response.data?.count !== undefined) {
-            break;
-          }
-        }
-      } catch {
-        // Probar siguiente combinación si include o campo difieren
+      if (Array.isArray(list)) {
+        rawResults = list;
+        totalCount = Number(
+          response.data?.count ?? response.data?.total ?? list.length
+        );
       }
+    } catch {
+      return { results: [], total: 0 };
     }
 
     const paginatedRaw =
@@ -816,9 +996,11 @@ export const licitacionesService = {
         : rawResults;
 
     const normalized: ProspectTrackingItem[] = paginatedRaw.map((trk: any) => ({
-      id: String(trk.id || trk._id || `${prospectId}-${trk.createdAt || Math.random()}`),
-      prospectId: String(trk.prospectId || trk.prospectid || prospectId),
-      oportunityId: trk.oportunityId || trk.oportunityid || undefined,
+      id: String(
+        trk.id || trk._id || `${oportunityId}-${trk.createdAt || Math.random()}`
+      ),
+      prospectId: String(trk.prospectId || trk.prospectid || prospectId || ''),
+      oportunityId: String(trk.oportunityId || trk.oportunityid || oportunityId),
       reason: String(
         trk.reason ||
           trk.action?.name ||

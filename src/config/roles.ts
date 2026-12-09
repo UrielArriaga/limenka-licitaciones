@@ -1,6 +1,7 @@
 import {
   LayoutDashboard,
   FolderKanban,
+  FileSearch,
   ClipboardList,
   Package,
   FileCheck,
@@ -62,6 +63,7 @@ export const PROTECTED_ROUTES: Record<string, UserRole[]> = {
   '/': ['admin'],
   '/licitaciones': ['admin', 'licitaciones', 'licitador', 'comprador', 'evaluador'],
   '/licitaciones/proyectos': ['admin', 'licitaciones', 'licitador'],
+  '/licitaciones/estudios-mercado': ['admin', 'licitaciones', 'licitador'],
   '/licitaciones/tableros': ['admin', 'licitaciones', 'licitador'],
   '/licitaciones/productos': ['admin', 'licitaciones', 'licitador'],
   '/evaluacion': ['admin', 'evaluador', 'licitaciones'],
@@ -101,9 +103,15 @@ export const SIDEBAR_NAV_ITEMS: NavItem[] = [
     roles: ['admin', 'licitaciones', 'licitador', 'comprador', 'evaluador'],
   },
   {
-    label: 'Proyectos',
+    label: 'Licitaciones',
     href: '/licitaciones/proyectos',
     icon: FolderKanban,
+    roles: ['admin', 'licitaciones', 'licitador'],
+  },
+  {
+    label: 'Estudios de Mercado',
+    href: '/licitaciones/estudios-mercado',
+    icon: FileSearch,
     roles: ['admin', 'licitaciones', 'licitador'],
   },
   {

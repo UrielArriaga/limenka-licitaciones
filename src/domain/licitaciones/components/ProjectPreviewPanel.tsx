@@ -25,7 +25,9 @@ import {
   Paperclip,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
+  StickyNote,
   Upload,
   User,
   X,
@@ -54,6 +56,12 @@ export interface ProjectPhaseOption {
 
 export const PROJECT_PHASES: ProjectPhaseOption[] = [
   {
+    id: 'Nuevo',
+    label: 'Nuevo',
+    dotClass: 'bg-purple-500',
+    badgeClass: 'bg-purple-50 text-purple-700 border-purple-200',
+  },
+  {
     id: 'Revisión de Bases',
     label: 'Revisión de Bases',
     dotClass: 'bg-blue-500',
@@ -79,12 +87,75 @@ export const PROJECT_PHASES: ProjectPhaseOption[] = [
   },
 ];
 
+export const MARKET_STUDY_PHASES: ProjectPhaseOption[] = [
+  {
+    id: 'Nuevo',
+    label: 'Nuevo',
+    dotClass: 'bg-purple-500',
+    badgeClass: 'bg-purple-50 text-purple-700 border-purple-200',
+  },
+  {
+    id: 'Solicitud',
+    label: 'Solicitud',
+    dotClass: 'bg-sky-500',
+    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+  },
+  {
+    id: 'Cotización',
+    label: 'Cotización',
+    dotClass: 'bg-violet-500',
+    badgeClass: 'bg-violet-50 text-violet-700 border-violet-200',
+  },
+  {
+    id: 'Análisis',
+    label: 'Análisis',
+    dotClass: 'bg-amber-500',
+    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
+  },
+  {
+    id: 'Entregado',
+    label: 'Entregado',
+    dotClass: 'bg-emerald-500',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  },
+];
+
+const EXTRA_PHASE_STYLES = [
+  { dotClass: 'bg-cyan-500', badgeClass: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
+  { dotClass: 'bg-purple-500', badgeClass: 'bg-purple-50 text-purple-700 border-purple-200' },
+  { dotClass: 'bg-rose-500', badgeClass: 'bg-rose-50 text-rose-700 border-rose-200' },
+  { dotClass: 'bg-teal-500', badgeClass: 'bg-teal-50 text-teal-700 border-teal-200' },
+];
+
+export function normalizePhaseKey(phaseName?: string): string {
+  const clean = (phaseName || '').trim().toLowerCase();
+  if (clean === 'nueva') return 'nuevo';
+  return clean;
+}
+
 export function getPhaseMeta(phaseName?: string): ProjectPhaseOption {
-  const found = PROJECT_PHASES.find((p) => p.id === phaseName);
+  const targetKey = normalizePhaseKey(phaseName);
+  const allKnown = [...PROJECT_PHASES, ...MARKET_STUDY_PHASES];
+  const found = allKnown.find((p) => normalizePhaseKey(p.id) === targetKey);
   if (found) return found;
+
+  if (phaseName?.trim()) {
+    let hash = 0;
+    for (let i = 0; i < phaseName.length; i += 1) {
+      hash = (hash + phaseName.charCodeAt(i)) % EXTRA_PHASE_STYLES.length;
+    }
+    const style = EXTRA_PHASE_STYLES[hash];
+    return {
+      id: phaseName.trim(),
+      label: phaseName.trim(),
+      dotClass: style.dotClass,
+      badgeClass: style.badgeClass,
+    };
+  }
+
   return {
-    id: phaseName || 'Sin fase',
-    label: phaseName || 'Sin fase',
+    id: 'Sin fase',
+    label: 'Sin fase',
     dotClass: 'bg-slate-400',
     badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
   };
@@ -151,6 +222,12 @@ function formatFileSize(bytes?: number): string | null {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / 1048576).toFixed(2)} MB`;
+}
+
+function formatSlugLabel(raw: string): string {
+  return raw
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
 function formatDateTime(rawDate?: string): string {
@@ -286,6 +363,8 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
     onChangeSection('expediente');
   };
 
+  const linkedOportunityId = project.oportunityId || '';
+
   // Estado para productos cotizados (productsoportunities) con paginación
   const [oportunityProducts, setOportunityProducts] = useState<
     OportunityProductItem[]
@@ -293,7 +372,9 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
   const [productsTotal, setProductsTotal] = useState<number>(0);
   const [productsPage, setProductsPage] = useState<number>(1);
   const [productsLimit, setProductsLimit] = useState<number>(10);
-  const [isLoadingProducts, setIsLoadingProducts] = useState<boolean>(true);
+  const [isLoadingProducts, setIsLoadingProducts] = useState<boolean>(
+    Boolean(linkedOportunityId)
+  );
   const [productsReloadTick, setProductsReloadTick] = useState<number>(0);
 
   // Estado para documentos de la oportunidad (/documents?where={"oportunityId":...})
@@ -304,18 +385,18 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
   const [oportunityDocsPage, setOportunityDocsPage] = useState<number>(1);
   const [oportunityDocsLimit, setOportunityDocsLimit] = useState<number>(10);
   const [isLoadingOportunityDocs, setIsLoadingOportunityDocs] =
-    useState<boolean>(true);
+    useState<boolean>(Boolean(linkedOportunityId));
   const [oportunityDocsReloadTick, setOportunityDocsReloadTick] =
     useState<number>(0);
   const [previewingDocId, setPreviewingDocId] = useState<string | null>(null);
 
-  // Estado para seguimientos del prospecto (/trackings?limit=5&skip=1&include=action&order=-createdAt&where={"prospectId":...}&count=1)
+  // Estado para seguimientos de la oportunidad (/trackings?where={"oportunityId":...})
   const [trackings, setTrackings] = useState<ProspectTrackingItem[]>([]);
   const [trackingsTotal, setTrackingsTotal] = useState<number>(0);
   const [trackingsPage, setTrackingsPage] = useState<number>(1);
   const [trackingsLimit, setTrackingsLimit] = useState<number>(5);
   const [isLoadingTrackings, setIsLoadingTrackings] = useState<boolean>(
-    Boolean(project.prospectId)
+    Boolean(linkedOportunityId)
   );
   const [trackingsReloadTick, setTrackingsReloadTick] = useState<number>(0);
 
@@ -351,7 +432,7 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
     isLoading,
     refreshAnalysis,
   } = useExpedienteInteligente({
-    projectId: project.id,
+    projectId: linkedOportunityId || project.id,
     initialTitle: project.name,
     initialTenderCode: project.folio,
     initialIssuingEntity: project.prospectName,
@@ -359,10 +440,11 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
 
   // Cargar productos vinculados a la oportunidad (paginados)
   useEffect(() => {
+    if (!linkedOportunityId) return;
     let isMounted = true;
     licitacionesService
       .getProductsByOportunityId({
-        oportunityId: project.id,
+        oportunityId: linkedOportunityId,
         page: productsPage,
         limit: productsLimit,
       })
@@ -383,14 +465,15 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [project.id, productsPage, productsLimit, productsReloadTick]);
+  }, [linkedOportunityId, productsPage, productsLimit, productsReloadTick]);
 
   // Cargar documentos vinculados a la oportunidad (/documents?where={"oportunityId":...})
   useEffect(() => {
+    if (!linkedOportunityId) return;
     let isMounted = true;
     licitacionesService
       .getDocumentsByOportunityId({
-        oportunityId: project.id,
+        oportunityId: linkedOportunityId,
         page: oportunityDocsPage,
         limit: oportunityDocsLimit,
       })
@@ -412,18 +495,19 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
       isMounted = false;
     };
   }, [
-    project.id,
+    linkedOportunityId,
     oportunityDocsPage,
     oportunityDocsLimit,
     oportunityDocsReloadTick,
   ]);
 
-  // Cargar seguimientos del prospecto (/trackings)
+  // Cargar seguimientos de la oportunidad (/trackings?where={"oportunityId":...})
   useEffect(() => {
-    if (!project.prospectId) return;
+    if (!linkedOportunityId) return;
     let isMounted = true;
     licitacionesService
-      .getTrackingsByProspectId({
+      .getTrackingsByOportunityId({
+        oportunityId: linkedOportunityId,
         prospectId: project.prospectId,
         page: trackingsPage,
         limit: trackingsLimit,
@@ -446,6 +530,7 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
       isMounted = false;
     };
   }, [
+    linkedOportunityId,
     project.prospectId,
     trackingsPage,
     trackingsLimit,
@@ -497,11 +582,11 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
 
   const handleRefreshAll = () => {
     refreshAnalysis();
-    setIsLoadingProducts(true);
-    setProductsReloadTick((prev) => prev + 1);
-    setIsLoadingOportunityDocs(true);
-    setOportunityDocsReloadTick((prev) => prev + 1);
-    if (project.prospectId) {
+    if (linkedOportunityId) {
+      setIsLoadingProducts(true);
+      setProductsReloadTick((prev) => prev + 1);
+      setIsLoadingOportunityDocs(true);
+      setOportunityDocsReloadTick((prev) => prev + 1);
       setIsLoadingTrackings(true);
       setTrackingsReloadTick((prev) => prev + 1);
     }
@@ -566,6 +651,10 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
 
   const handleSubmitNewDocument = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!linkedOportunityId) {
+      toast.error('Este registro no tiene una oportunidad vinculada');
+      return;
+    }
     if (!docFile) {
       toast.error('Arrastra o selecciona un archivo primero');
       return;
@@ -580,7 +669,7 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
       const uploadResult = await licitacionesService.uploadOportunityFile({
         file: docFile,
         name: docName.trim(),
-        oportunityId: project.id,
+        oportunityId: linkedOportunityId,
         prospectId: project.prospectId || undefined,
         filestypesId: docFileTypeId || undefined,
         ejecutiveId: project.ejecutiveId || undefined,
@@ -589,7 +678,7 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
 
       if (!uploadResult.documentCreated) {
         await licitacionesService.createOportunityDocument({
-          oportunityId: project.id,
+          oportunityId: linkedOportunityId,
           prospectId: project.prospectId || undefined,
           name: docName.trim(),
           url: uploadResult.url,
@@ -638,7 +727,7 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
 
       await licitacionesService.createTracking({
         prospectId: project.prospectId,
-        oportunityId: project.id,
+        oportunityId: linkedOportunityId,
         actionId: trackingActionId || undefined,
         companyId: project.companyId || undefined,
         createdbyId: project.ejecutiveId || undefined,
@@ -677,9 +766,36 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
     }).format(val);
 
   const resolvedQuoteUrl = buildSpaceFileUrl(project.quoteurl);
+  const resolvedBasesUrl = project.basesUrl
+    ? /^https?:\/\//i.test(project.basesUrl)
+      ? project.basesUrl
+      : buildSpaceFileUrl(project.basesUrl)
+    : null;
+  const hasTenderDetails = Boolean(
+    project.number ||
+      project.numberType ||
+      project.character ||
+      project.institution ||
+      project.businessName ||
+      resolvedBasesUrl ||
+      project.presentationDate ||
+      project.failDate ||
+      project.deliveryDate ||
+      project.warranty ||
+      project.notes ||
+      (project.requiredDocuments && project.requiredDocuments.length > 0) ||
+      typeof project.requiresDocs === 'boolean' ||
+      typeof project.wantsDatasheets === 'boolean' ||
+      typeof project.wantsDatasheetsLink === 'boolean' ||
+      typeof project.wantsReferences === 'boolean'
+  );
+  const progressPhases =
+    project.sourceType === 'market_study'
+      ? MARKET_STUDY_PHASES
+      : PROJECT_PHASES;
   const phaseMeta = getPhaseMeta(project.phaseName);
-  const currentPhaseIndex = PROJECT_PHASES.findIndex(
-    (p) => p.id === project.phaseName
+  const currentPhaseIndex = progressPhases.findIndex(
+    (p) => normalizePhaseKey(p.id) === normalizePhaseKey(project.phaseName)
   );
   const confirmedExtractionsCount = extractions.filter(
     (e) => e.status === 'confirmado'
@@ -755,6 +871,29 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
                 {phaseMeta.label}
               </span>
               {dossier && <StatusBadge estado={dossier.status} />}
+              {project.character && (
+                <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 capitalize">
+                  {project.character}
+                </span>
+              )}
+              {project.numberType && (
+                <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 capitalize">
+                  {project.numberType}
+                </span>
+              )}
+              {resolvedBasesUrl && (
+                <a
+                  href={resolvedBasesUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 transition-colors"
+                  title="Abrir URL de bases"
+                >
+                  <FileText className="w-3 h-3" />
+                  <span>Bases</span>
+                  <ExternalLink className="w-2.5 h-2.5" />
+                </a>
+              )}
               {resolvedQuoteUrl && (
                 <a
                   href={resolvedQuoteUrl}
@@ -1273,7 +1412,13 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
                 <button
                   type="button"
                   onClick={handleToggleAddDocForm}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                  disabled={!linkedOportunityId}
+                  title={
+                    !linkedOportunityId
+                      ? 'Este registro no tiene oportunidad vinculada'
+                      : 'Agregar documento a la oportunidad'
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   {showAddDocForm ? (
                     <>
@@ -1687,11 +1832,13 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
                 <button
                   type="button"
                   onClick={handleToggleAddTrackingForm}
-                  disabled={!project.prospectId}
+                  disabled={!linkedOportunityId || !project.prospectId}
                   title={
-                    !project.prospectId
-                      ? 'Esta oportunidad no tiene prospecto vinculado'
-                      : 'Registrar nuevo seguimiento'
+                    !linkedOportunityId
+                      ? 'Este registro no tiene oportunidad vinculada'
+                      : !project.prospectId
+                        ? 'Esta oportunidad no tiene prospecto vinculado'
+                        : 'Registrar nuevo seguimiento de la oportunidad'
                   }
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
@@ -1799,25 +1946,25 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
               </form>
             )}
 
-            {!project.prospectId ? (
+            {!linkedOportunityId ? (
               <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center space-y-2">
                 <Clock className="w-8 h-8 text-slate-300 mx-auto" />
                 <p className="text-sm font-semibold text-slate-700">
-                  Sin prospecto vinculado
+                  Sin oportunidad vinculada
                 </p>
                 <p className="text-xs text-slate-400 max-w-sm mx-auto">
-                  Esta oportunidad no contiene un{' '}
+                  Este registro no contiene un{' '}
                   <code className="font-mono bg-slate-100 px-1 py-0.5 rounded text-slate-600">
-                    prospectId
+                    oportunityId
                   </code>{' '}
-                  para consultar sus seguimientos.
+                  para consultar los seguimientos de la oportunidad.
                 </p>
               </div>
             ) : isLoadingTrackings ? (
               <div className="bg-white rounded-2xl border border-slate-200/80 p-12 text-center space-y-2">
                 <RefreshCw className="w-5 h-5 text-blue-600 animate-spin mx-auto" />
                 <p className="text-xs text-slate-500 font-medium">
-                  Cargando seguimientos del prospecto...
+                  Cargando seguimientos de la oportunidad...
                 </p>
               </div>
             ) : trackings.length === 0 ? (
@@ -1831,7 +1978,7 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
                   <code className="font-mono bg-slate-100 px-1 py-0.5 rounded text-slate-600">
                     /trackings
                   </code>{' '}
-                  para este cliente/prospecto.
+                  para esta oportunidad.
                 </p>
               </div>
             ) : (
@@ -1991,6 +2138,216 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
                       )}
                     </div>
 
+                    {/* Detalles del Tender / Procedimiento */}
+                    {hasTenderDetails && (
+                      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                          <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                            Datos del Procedimiento
+                          </span>
+                          {resolvedBasesUrl && (
+                            <a
+                              href={resolvedBasesUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-800 hover:underline"
+                            >
+                              <span>Ver Bases / Convocatoria</span>
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+                          )}
+                        </div>
+
+                        {/* Institución, Razón Social, Número, Tipo y Carácter */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                          {project.institution && (
+                            <div className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-100">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                                Institución Convocante
+                              </span>
+                              <p className="font-semibold text-slate-900 mt-0.5">
+                                {project.institution}
+                              </p>
+                            </div>
+                          )}
+
+                          {project.businessName && (
+                            <div className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-100">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                                Razón Social Participante
+                              </span>
+                              <p className="font-semibold text-slate-900 mt-0.5">
+                                {project.businessName}
+                              </p>
+                            </div>
+                          )}
+
+                          {project.number && (
+                            <div className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-100">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                                Número de Procedimiento
+                              </span>
+                              <p className="font-mono font-bold text-blue-700 mt-0.5">
+                                {project.number}
+                              </p>
+                            </div>
+                          )}
+
+                          {(project.numberType || project.character) && (
+                            <div className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-100">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                                Tipo y Carácter
+                              </span>
+                              <p className="font-semibold text-slate-900 mt-0.5 capitalize">
+                                {[project.numberType, project.character]
+                                  .filter(Boolean)
+                                  .join(' • ')}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Fechas Clave: Presentación, Fallo y Entrega */}
+                        {(project.presentationDate ||
+                          project.failDate ||
+                          project.deliveryDate) && (
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            <div className="p-2.5 rounded-xl bg-blue-50/60 border border-blue-100">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-blue-600 flex items-center gap-1">
+                                <Calendar className="w-3 h-3" />
+                                Presentación
+                              </span>
+                              <p className="text-xs font-bold text-slate-900 mt-1">
+                                {project.presentationDate || 'Sin fecha'}
+                              </p>
+                            </div>
+
+                            <div className="p-2.5 rounded-xl bg-amber-50/60 border border-amber-100">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 flex items-center gap-1">
+                                <Calendar className="w-3 h-3" />
+                                Fallo
+                              </span>
+                              <p className="text-xs font-bold text-slate-900 mt-1">
+                                {project.failDate || 'Sin fecha'}
+                              </p>
+                            </div>
+
+                            <div className="p-2.5 rounded-xl bg-emerald-50/60 border border-emerald-100">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 flex items-center gap-1">
+                                <Calendar className="w-3 h-3" />
+                                Entrega
+                              </span>
+                              <p className="text-xs font-bold text-slate-900 mt-1">
+                                {project.deliveryDate || 'Sin fecha'}
+                              </p>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Garantía y Notas */}
+                        {(project.warranty || project.notes) && (
+                          <div className="grid grid-cols-1 gap-2.5">
+                            {project.warranty && (
+                              <div className="p-3 rounded-xl bg-emerald-50/40 border border-emerald-200/60 flex items-start gap-2.5">
+                                <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                                <div className="text-xs">
+                                  <span className="font-bold text-emerald-900 block">
+                                    Garantía
+                                  </span>
+                                  <p className="text-slate-700 mt-0.5">
+                                    {project.warranty}
+                                  </p>
+                                </div>
+                              </div>
+                            )}
+
+                            {project.notes && (
+                              <div className="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70 flex items-start gap-2.5">
+                                <StickyNote className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                                <div className="text-xs">
+                                  <span className="font-bold text-amber-900 block">
+                                    Notas / Observaciones
+                                  </span>
+                                  <p className="text-slate-700 mt-0.5 whitespace-pre-line">
+                                    {project.notes}
+                                  </p>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Documentación solicitada e indicadores */}
+                        {((project.requiredDocuments &&
+                          project.requiredDocuments.length > 0) ||
+                          typeof project.requiresDocs === 'boolean' ||
+                          typeof project.wantsDatasheets === 'boolean' ||
+                          typeof project.wantsDatasheetsLink === 'boolean' ||
+                          typeof project.wantsReferences === 'boolean') && (
+                          <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                            {project.requiredDocuments &&
+                              project.requiredDocuments.length > 0 && (
+                                <div>
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1.5">
+                                    Documentos Solicitados ({project.requiredDocuments.length})
+                                  </span>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {project.requiredDocuments.map((docKey) => (
+                                      <span
+                                        key={docKey}
+                                        className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-100"
+                                      >
+                                        <FileText className="w-3 h-3" />
+                                        {formatSlugLabel(docKey)}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                              {[
+                                {
+                                  label: 'Requiere Docs',
+                                  value: project.requiresDocs,
+                                },
+                                {
+                                  label: 'Fichas Técnicas',
+                                  value: project.wantsDatasheets,
+                                },
+                                {
+                                  label: 'Link Fichas',
+                                  value: project.wantsDatasheetsLink,
+                                },
+                                {
+                                  label: 'Referencias',
+                                  value: project.wantsReferences,
+                                },
+                              ]
+                                .filter((flag) => typeof flag.value === 'boolean')
+                                .map((flag) => (
+                                  <div
+                                    key={flag.label}
+                                    className={`px-2.5 py-2 rounded-xl border text-[11px] flex items-center justify-between gap-1.5 ${
+                                      flag.value
+                                        ? 'bg-emerald-50/70 border-emerald-200 text-emerald-800'
+                                        : 'bg-slate-50 border-slate-200/80 text-slate-500'
+                                    }`}
+                                  >
+                                    <span className="font-medium truncate">
+                                      {flag.label}
+                                    </span>
+                                    <span className="font-bold shrink-0">
+                                      {flag.value ? 'Sí' : 'No'}
+                                    </span>
+                                  </div>
+                                ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {/* Avance de Etapas */}
                     <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
                       <div className="flex items-center justify-between mb-3">
@@ -1999,12 +2356,12 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
                         </span>
                         <span className="text-xs font-semibold text-blue-600">
                           {currentPhaseIndex >= 0
-                            ? `Etapa ${currentPhaseIndex + 1} de ${PROJECT_PHASES.length}`
+                            ? `Etapa ${currentPhaseIndex + 1} de ${progressPhases.length}`
                             : project.phaseName}
                         </span>
                       </div>
-                      <div className="grid grid-cols-4 gap-2.5">
-                        {PROJECT_PHASES.map((phase, idx) => {
+                      <div className="grid grid-cols-5 gap-2">
+                        {progressPhases.map((phase, idx) => {
                           const isReached =
                             currentPhaseIndex >= 0 && idx <= currentPhaseIndex;
                           const isCurrent = idx === currentPhaseIndex;

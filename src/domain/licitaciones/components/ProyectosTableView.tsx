@@ -92,10 +92,15 @@ export const ProyectosTableView: React.FC<ProyectosTableViewProps> = ({
                         <Eye className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-mono text-[11px] font-bold text-blue-600 bg-blue-50/80 px-1.5 py-0.5 rounded">
                             {prj.folio || `PRJ-${prj.id.slice(0, 6)}`}
                           </span>
+                          {prj.character && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 capitalize">
+                              {prj.character}
+                            </span>
+                          )}
                           {isSelected && (
                             <span className="text-[10px] font-bold text-blue-700">
                               • En vista previa
@@ -118,14 +123,25 @@ export const ProyectosTableView: React.FC<ProyectosTableViewProps> = ({
 
                   {/* Entidad */}
                   <td className="py-3.5 px-3 whitespace-nowrap">
-                    <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
-                      <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span
-                        className="max-w-[150px] truncate"
-                        title={prj.prospectName}
-                      >
-                        {prj.prospectName || 'Entidad Pública'}
-                      </span>
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
+                        <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span
+                          className="max-w-[180px] truncate"
+                          title={prj.institution || prj.prospectName}
+                        >
+                          {prj.institution || prj.prospectName || 'Entidad Pública'}
+                        </span>
+                      </div>
+                      {prj.businessName &&
+                        prj.businessName !== prj.institution && (
+                          <p
+                            className="text-[11px] text-slate-400 truncate max-w-[180px] pl-5"
+                            title={prj.businessName}
+                          >
+                            {prj.businessName}
+                          </p>
+                        )}
                     </div>
                   </td>
 

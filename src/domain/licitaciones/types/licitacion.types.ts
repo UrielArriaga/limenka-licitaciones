@@ -44,15 +44,20 @@ export interface LicitacionesFilterOptions {
   categoria?: LicitacionCategoria | 'todas';
 }
 
+export type ProjectSourceType = 'tender' | 'market_study';
+
 // Modelos mapeados desde la API de Limenka360 (crm-jobs)
 export interface LicitacionProject {
   id: string;
+  oportunityId?: string;
+  sourceType?: ProjectSourceType;
   folio?: string;
   name: string;
   prospectId?: string;
   prospectName?: string;
   ejecutiveId?: string;
   companyId?: string;
+  groupId?: string;
   phaseId?: string;
   phaseName: string;
   phaseColor?: string;
@@ -60,6 +65,23 @@ export interface LicitacionProject {
   expectedDate?: string;
   assignedTo?: string;
   quoteurl?: string;
+  // Campos detallados de /tenders y /marketstudies
+  number?: string;
+  numberType?: string;
+  character?: string;
+  institution?: string;
+  businessName?: string;
+  basesUrl?: string;
+  presentationDate?: string;
+  failDate?: string;
+  deliveryDate?: string;
+  warranty?: string;
+  notes?: string;
+  requiredDocuments?: string[];
+  requiresDocs?: boolean;
+  wantsDatasheets?: boolean;
+  wantsDatasheetsLink?: boolean;
+  wantsReferences?: boolean;
 }
 
 export interface OportunityProductItem {
@@ -126,7 +148,8 @@ export interface ProspectTrackingItem {
 }
 
 export interface ProspectTrackingsFetchParams {
-  prospectId: string;
+  oportunityId: string;
+  prospectId?: string;
   page?: number;
   limit?: number;
 }

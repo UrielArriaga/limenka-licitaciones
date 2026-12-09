@@ -6,6 +6,9 @@ interface ModalNuevaLicitacionProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (dto: CreateLicitacionDto) => Promise<any>;
+  modalTitle?: string;
+  modalSubtitle?: string;
+  submitLabel?: string;
 }
 
 const CATEGORIAS: LicitacionCategoria[] = [
@@ -20,6 +23,9 @@ export const ModalNuevaLicitacion: React.FC<ModalNuevaLicitacionProps> = ({
   isOpen,
   onClose,
   onSubmit,
+  modalTitle = 'Crear Nueva Licitación',
+  modalSubtitle = 'Registrar un nuevo proceso licitatorio',
+  submitLabel = 'Crear Licitación',
 }) => {
   const [titulo, setTitulo] = useState('');
   const [entidad, setEntidad] = useState('');
@@ -85,8 +91,8 @@ export const ModalNuevaLicitacion: React.FC<ModalNuevaLicitacionProps> = ({
               <Plus className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-semibold text-slate-900 text-base">Crear Nueva Licitación</h3>
-              <p className="text-xs text-slate-500">Registrar un nuevo proceso licitatorio</p>
+              <h3 className="font-semibold text-slate-900 text-base">{modalTitle}</h3>
+              <p className="text-xs text-slate-500">{modalSubtitle}</p>
             </div>
           </div>
           <button
@@ -244,7 +250,7 @@ export const ModalNuevaLicitacion: React.FC<ModalNuevaLicitacionProps> = ({
               ) : (
                 <>
                   <Plus className="w-4 h-4" />
-                  <span>Crear Licitación</span>
+                  <span>{submitLabel}</span>
                 </>
               )}
             </button>
