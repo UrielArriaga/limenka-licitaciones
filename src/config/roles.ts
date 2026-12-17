@@ -8,6 +8,7 @@ import {
   Building2,
   Users,
   Settings,
+  ShoppingCart,
   LucideIcon,
 } from 'lucide-react';
 import { UserData } from '@/domain/auth/types/auth.types';
@@ -66,6 +67,12 @@ export const PROTECTED_ROUTES: Record<string, UserRole[]> = {
   '/licitaciones/estudios-mercado': ['admin', 'licitaciones', 'licitador'],
   '/licitaciones/tableros': ['admin', 'licitaciones', 'licitador'],
   '/licitaciones/productos': ['admin', 'licitaciones', 'licitador'],
+  '/licitaciones/solicitudes-compras': [
+    'admin',
+    'licitaciones',
+    'licitador',
+    'comprador',
+  ],
   '/evaluacion': ['admin', 'evaluador', 'licitaciones'],
   '/proveedor': ['admin', 'proveedor'],
   '/admin/usuarios': ['admin'],
@@ -125,6 +132,12 @@ export const SIDEBAR_NAV_ITEMS: NavItem[] = [
     href: '/licitaciones/productos',
     icon: Package,
     roles: ['admin', 'licitaciones', 'licitador'],
+  },
+  {
+    label: 'Solicitudes a Compras',
+    href: '/licitaciones/solicitudes-compras',
+    icon: ShoppingCart,
+    roles: ['admin', 'licitaciones', 'licitador', 'comprador'],
   },
 
   // Módulos complementarios para otros roles

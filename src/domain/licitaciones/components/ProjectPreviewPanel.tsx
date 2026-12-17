@@ -26,6 +26,7 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  ShoppingCart,
   Sparkles,
   StickyNote,
   Upload,
@@ -46,6 +47,7 @@ import { licitacionesService } from '../services/licitacionesService';
 import { useExpedienteInteligente } from '../hooks/useExpedienteInteligente';
 import { StatusBadge } from './StatusBadge';
 import { ExpedienteTab } from './LicitacionDetalleModal';
+import { PurchaseRequestsSection } from './PurchaseRequestsSection';
 import {
   evaluateSingleDate,
   getAlertStyle,
@@ -260,6 +262,7 @@ type PreviewSection =
   | 'productos'
   | 'docsOportunidad'
   | 'seguimientos'
+  | 'compras'
   | 'expediente';
 
 type ExpedienteSubSection = 'documentos' | 'extracciones' | 'requisitos';
@@ -1066,6 +1069,16 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
               icon: Clock,
               count: trackingsTotal,
             },
+            ...(project.sourceType !== 'market_study'
+              ? [
+                  {
+                    id: 'compras' as const,
+                    label: 'Compras',
+                    icon: ShoppingCart,
+                    count: null,
+                  },
+                ]
+              : []),
             {
               id: 'expediente',
               label: 'Expediente',
@@ -2079,11 +2092,17 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
           </div>
         )}
 
+        {/* SECCIÓN: SOLICITUDES A COMPRAS VINCULADAS A LA LICITACIÓN */}
+        {activeSection === 'compras' && (
+          <PurchaseRequestsSection project={project} />
+        )}
+
         {/* SECCIONES DE EXPEDIENTE IA (Resumen, Pliegos, Extracciones, Matriz) */}
         {activeSection !== 'cotizacion' &&
           activeSection !== 'productos' &&
           activeSection !== 'docsOportunidad' &&
-          activeSection !== 'seguimientos' && (
+          activeSection !== 'seguimientos' &&
+          activeSection !== 'compras' && (
           <>
             {isLoading &&
             documents.length === 0 &&
