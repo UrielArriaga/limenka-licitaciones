@@ -61,34 +61,40 @@ export interface ProjectPhaseOption {
 
 export const PROJECT_PHASES: ProjectPhaseOption[] = [
   {
-    id: 'Nuevo',
+    id: 'nuevo',
     label: 'Nuevo',
     dotClass: 'bg-purple-500',
     badgeClass: 'bg-purple-50 text-purple-700 border-purple-200',
   },
   {
-    id: 'Revisión de Bases',
-    label: 'Revisión de Bases',
+    id: 'en_proceso',
+    label: 'En Proceso',
     dotClass: 'bg-blue-500',
     badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
   },
   {
-    id: 'Propuesta Técnica',
-    label: 'Propuesta Técnica',
+    id: 'presentada',
+    label: 'Presentada',
     dotClass: 'bg-indigo-500',
     badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
   },
   {
-    id: 'Fallo y Dictamen',
-    label: 'Fallo y Dictamen',
+    id: 'ganada',
+    label: 'Ganada',
+    dotClass: 'bg-emerald-500',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  },
+  {
+    id: 'perdida',
+    label: 'Perdida',
     dotClass: 'bg-amber-500',
     badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
   },
   {
-    id: 'Adjudicada',
-    label: 'Adjudicada',
-    dotClass: 'bg-emerald-500',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    id: 'cancelada',
+    label: 'Cancelada',
+    dotClass: 'bg-rose-500',
+    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
   },
 ];
 
@@ -1138,11 +1144,8 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
                       <p className="text-sm font-bold text-slate-900">
                         Documento de Cotización
                       </p>
-                      <p
-                        className="text-xs text-slate-500 truncate"
-                        title={resolvedQuoteUrl}
-                      >
-                        {resolvedQuoteUrl}
+                      <p className="text-xs text-slate-500">
+                        Archivo de cotización disponible
                       </p>
                     </div>
                   </div>
@@ -2146,10 +2149,10 @@ const ProjectPreviewContent: React.FC<ProjectPreviewContentProps> = ({
                           <p className="text-xs font-bold text-slate-900">
                             Cotización de la Oportunidad
                           </p>
-                          <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                          <p className="text-[11px] text-slate-500 mt-0.5">
                             {resolvedQuoteUrl
-                              ? resolvedQuoteUrl
-                              : 'No se encontró archivo de cotización (quoteurl) vinculado'}
+                              ? 'Archivo de cotización disponible'
+                              : 'No se encontró archivo de cotización vinculado'}
                           </p>
                         </div>
                       </div>

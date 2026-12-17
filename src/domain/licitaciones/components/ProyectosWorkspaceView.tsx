@@ -33,6 +33,7 @@ import {
   DollarSign,
   Eye,
   FileText,
+  GripVertical,
   Plus,
   RefreshCw,
   Search,
@@ -142,6 +143,13 @@ export const ProyectosWorkspaceView: React.FC<ProyectosWorkspaceViewProps> = ({
   // Estado del Modal para crear registro
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
 
+  // Estado de Drag & Drop para el tablero Kanban
+  const [draggedProjectId, setDraggedProjectId] = useState<string | null>(null);
+  const [dragOverPhaseId, setDragOverPhaseId] = useState<string | null>(null);
+  const [updatingPhaseProjectId, setUpdatingPhaseProjectId] = useState<
+    string | null
+  >(null);
+
   const openProjectDossierModal = (
     prj: LicitacionProject,
     initialTab: ExpedienteTab = 'documentos'
@@ -154,7 +162,10 @@ export const ProyectosWorkspaceView: React.FC<ProyectosWorkspaceViewProps> = ({
       descripcion: `Expediente inteligente vinculado a ${prj.folio || prj.id} en fase "${prj.phaseName}".`,
       entidad: prj.prospectName || 'Entidad Convocante',
       categoria: 'Salud',
-      estado: prj.phaseName === 'Adjudicada' ? 'adjudicada' : 'en_evaluacion',
+      estado:
+        normalizePhaseKey(prj.phaseName) === 'ganada'
+          ? 'adjudicada'
+          : 'en_evaluacion',
       presupuestoEstimado: prj.amount,
       moneda: 'MXN',
       fechaPublicacion: '2026-10-20',
@@ -368,6 +379,46 @@ export const ProyectosWorkspaceView: React.FC<ProyectosWorkspaceViewProps> = ({
     setPreviewProjectId(filteredProjects[nextIdx].id);
   };
 
+  const handleChangePhase = async (projectId: string, targetPhase: string) => {
+    const project = projects.find((item) => item.id === projectId);
+    if (!project) return;
+    if (normalizePhaseKey(project.phaseName) === normalizePhaseKey(targetPhase)) {
+      return;
+    }
+
+    const previousPhase = project.phaseName;
+    setUpdatingPhaseProjectId(projectId);
+
+    setProjects((prev) =>
+      prev.map((item) =>
+        item.id === projectId ? { ...item, phaseName: targetPhase } : item
+      )
+    );
+
+    try {
+      await licitacionesService.updateProjectPhase(
+        projectId,
+        sourceType,
+        targetPhase
+      );
+      toast.success(`Movido a fase: ${getPhaseMeta(targetPhase).label}`);
+    } catch {
+      setProjects((prev) =>
+        prev.map((item) =>
+          item.id === projectId ? { ...item, phaseName: previousPhase } : item
+        )
+      );
+      toast.error('No se pudo guardar el cambio de fase', {
+        description:
+          'El servidor rechazó la actualización. Se restauró la fase anterior.',
+      });
+    } finally {
+      setUpdatingPhaseProjectId((current) =>
+        current === projectId ? null : current
+      );
+    }
+  };
+
   const handleMovePhase = (projectId: string, currentPhase: string) => {
     if (activePhases.length === 0) return;
     const currentIndex = activePhases.findIndex(
@@ -376,13 +427,7 @@ export const ProyectosWorkspaceView: React.FC<ProyectosWorkspaceViewProps> = ({
     const nextIndex = (currentIndex + 1) % activePhases.length;
     const nextPhase = activePhases[nextIndex].id;
 
-    setProjects((prev) =>
-      prev.map((item) =>
-        item.id === projectId ? { ...item, phaseName: nextPhase } : item
-      )
-    );
-
-    toast.info(`Movido a fase: ${nextPhase}`);
+    void handleChangePhase(projectId, nextPhase);
   };
 
   return (
@@ -658,11 +703,40 @@ export const ProyectosWorkspaceView: React.FC<ProyectosWorkspaceViewProps> = ({
                   normalizePhaseKey(p.phaseName) ===
                   normalizePhaseKey(phase.id)
               );
+              const isDropTarget = dragOverPhaseId === phase.id;
 
               return (
                 <div
                   key={phase.id}
-                  className="flex-1 min-w-[240px] bg-slate-100/70 p-4 rounded-2xl border border-slate-200/80 flex flex-col min-h-[500px]"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOverPhaseId !== phase.id) {
+                      setDragOverPhaseId(phase.id);
+                    }
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                      setDragOverPhaseId((current) =>
+                        current === phase.id ? null : current
+                      );
+                    }
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const projectId =
+                      e.dataTransfer.getData('text/plain') || draggedProjectId;
+                    setDraggedProjectId(null);
+                    setDragOverPhaseId(null);
+                    if (projectId) {
+                      void handleChangePhase(projectId, phase.id);
+                    }
+                  }}
+                  className={`flex-1 min-w-[240px] p-4 rounded-2xl border flex flex-col min-h-[500px] transition-colors ${
+                    isDropTarget
+                      ? 'bg-blue-50/80 border-blue-400 ring-2 ring-blue-200/80'
+                      : 'bg-slate-100/70 border-slate-200/80'
+                  }`}
                 >
                   {/* Encabezado de Columna */}
                   <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-200">
@@ -687,6 +761,8 @@ export const ProyectosWorkspaceView: React.FC<ProyectosWorkspaceViewProps> = ({
                     {columnProjects.map((prj) => {
                       const isSelected =
                         isPreviewOpen && previewProjectId === prj.id;
+                      const isDragging = draggedProjectId === prj.id;
+                      const isUpdatingPhase = updatingPhaseProjectId === prj.id;
                       const topAlert = getMostUrgentAlert(prj);
                       const topAlertStyle = topAlert
                         ? getAlertStyle(topAlert.severity)
@@ -694,15 +770,27 @@ export const ProyectosWorkspaceView: React.FC<ProyectosWorkspaceViewProps> = ({
                       return (
                         <div
                           key={prj.id}
+                          draggable={!isUpdatingPhase}
+                          onDragStart={(e) => {
+                            e.dataTransfer.setData('text/plain', prj.id);
+                            e.dataTransfer.effectAllowed = 'move';
+                            setDraggedProjectId(prj.id);
+                          }}
+                          onDragEnd={() => {
+                            setDraggedProjectId(null);
+                            setDragOverPhaseId(null);
+                          }}
                           onClick={() => handleSelectProjectForPreview(prj)}
-                          className={`bg-white p-4 rounded-xl border transition-all cursor-pointer group ${
-                            isSelected
-                              ? 'border-blue-500 ring-2 ring-blue-100 shadow-sm'
-                              : topAlert?.severity === 'today' ||
-                                  topAlert?.severity === 'overdue'
-                                ? 'border-rose-300 shadow-xs hover:shadow-md'
-                                : 'border-slate-200/90 shadow-xs hover:shadow-md hover:border-blue-300'
-                          }`}
+                          className={`bg-white p-4 rounded-xl border transition-all cursor-grab active:cursor-grabbing group ${
+                            isDragging
+                              ? 'opacity-50 scale-[0.98] border-blue-400 shadow-md'
+                              : isSelected
+                                ? 'border-blue-500 ring-2 ring-blue-100 shadow-sm'
+                                : topAlert?.severity === 'today' ||
+                                    topAlert?.severity === 'overdue'
+                                  ? 'border-rose-300 shadow-xs hover:shadow-md'
+                                  : 'border-slate-200/90 shadow-xs hover:shadow-md hover:border-blue-300'
+                          } ${isUpdatingPhase ? 'opacity-70 pointer-events-none' : ''}`}
                         >
                           {topAlert && topAlertStyle && (
                             <div
@@ -721,6 +809,10 @@ export const ProyectosWorkspaceView: React.FC<ProyectosWorkspaceViewProps> = ({
                           )}
                           <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mb-2">
                             <div className="flex items-center gap-1.5 min-w-0">
+                              <GripVertical
+                                className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500 shrink-0 transition-colors"
+                                aria-hidden="true"
+                              />
                               <span
                                 className="font-mono font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded truncate"
                                 title={prj.folio}

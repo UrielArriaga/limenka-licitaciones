@@ -99,7 +99,7 @@ function normalizeProjectRecord(
     sourceType === 'market_study'
       ? 'Estudio de Mercado'
       : 'Proyecto de Licitación';
-  const defaultPhase = 'Nuevo';
+  const defaultPhase = 'nuevo';
 
   const formatDateOnly = (raw?: any): string =>
     raw ? String(raw).split('T')[0] : '';
@@ -492,6 +492,44 @@ export const licitacionesService = {
   // Compatibilidad con llamadas previas
   async getProjects(): Promise<LicitacionProject[]> {
     return this.getTenders();
+  },
+
+  async updateProjectPhase(
+    projectId: string,
+    sourceType: ProjectSourceType,
+    phaseName: string
+  ): Promise<void> {
+    const endpoint =
+      sourceType === 'market_study' ? '/marketstudies' : '/tenders';
+    const url = `${endpoint}/${projectId}`;
+    const normalizedStatus = phaseName.trim().toLowerCase();
+
+    const attempts: Array<() => Promise<unknown>> = [
+      () =>
+        apiClient.put(
+          url,
+          { status: normalizedStatus },
+          { skipGlobalErrorAlert: true }
+        ),
+      () =>
+        apiClient.patch(
+          url,
+          { status: normalizedStatus },
+          { skipGlobalErrorAlert: true }
+        ),
+    ];
+
+    let lastError: unknown;
+    for (const attempt of attempts) {
+      try {
+        await attempt();
+        return;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    throw lastError;
   },
 
   // 1.1 Productos vinculados a una oportunidad (/productsoportunities) con paginación
