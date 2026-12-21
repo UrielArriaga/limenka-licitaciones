@@ -131,7 +131,10 @@ export function getProjectDateAlerts(
   project: LicitacionProject
 ): TenderDateAlert[] {
   const phaseKey = (project.phaseName || '').trim().toLowerCase();
-  const isClosed = phaseKey === 'entregado' || phaseKey === 'cancelada';
+  const isClosed =
+    phaseKey === 'cerrado' ||
+    phaseKey === 'entregado' ||
+    phaseKey === 'cancelada';
   if (isClosed) return [];
 
   const entries: Array<{ milestone: DateMilestoneType; date?: string }> = [
